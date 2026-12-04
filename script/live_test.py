@@ -52,13 +52,13 @@ async def main() -> None:
 
     start_time = time.monotonic()
     diff_time = start_time
-    _LOGGER.warning("Marker / Total time / Diff. time / Progress")
+    _LOGGER.warning("Marker /  Total time /  Diff. time / Progress")
 
     def call_time(annotate: str = "Mark") -> None:
         """Call out time lapsed."""
         nonlocal diff_time
         _LOGGER.warning(
-            "Timing / %7.2f ms / %7.2f ms / %s",
+            "Timing / %8.2f ms / %8.2f ms / %s",
             (time.monotonic() - start_time) * 1000,
             (time.monotonic() - diff_time) * 1000,
             annotate,
@@ -221,13 +221,17 @@ async def main() -> None:
                 result = await call
             except Exception:
                 _LOGGER.exception(
-                    "Step / %7.2f ms / %s failed",
+                    "Step   / %8.2f ms / %8.2f ms / %s failed",
+                    (time.monotonic() - start_time) * 1000,
                     (time.monotonic() - began) * 1000,
                     label,
                 )
                 return None
             _LOGGER.warning(
-                "Step / %7.2f ms / %s", (time.monotonic() - began) * 1000, label
+                "Step   / %8.2f ms / %8.2f ms / %s",
+                (time.monotonic() - start_time) * 1000,
+                (time.monotonic() - began) * 1000,
+                label,
             )
             _LOGGER.warning(result)
             return result

@@ -22,23 +22,32 @@ PVE calls can be intense, the `live_test.py` script adds basic timing, especiall
 
 ```text
 Marker / Total time / Diff. time / Progress
-Timing /    0.58 ms /    0.58 ms / Init
-Timing /    0.64 ms /    0.02 ms / Setup
-Timing /   69.18 ms /   68.52 ms / Connect
-Timing /   72.76 ms /    3.51 ms / Learn hosts
-Timing /   75.54 ms /    2.74 ms / Failover probe
-Timing /   76.06 ms /    0.47 ms / Resource printing done
-Timing /   76.16 ms /    0.07 ms / Time
-Timing /   84.19 ms /    8.01 ms / Qemu List
-Timing /  102.48 ms /   18.26 ms / LXC List
-Timing /  102.58 ms /    0.03 ms / Qemu/LXC listing done
-Timing /  106.37 ms /    3.79 ms / Node Status
-Timing /  116.09 ms /    9.67 ms / VM Status
-Timing /  129.01 ms /   12.83 ms / LXC
-Timing /  129.11 ms /    0.04 ms / Check existing capabilities
-Timing / 1096.96 ms /  967.84 ms / Node and access calls done
-Timing / 1097.17 ms /    0.18 ms / Offline lookups done
-Timing / 1222.80 ms /  125.61 ms / Done
+Timing /     0.71 ms /     0.71 ms / Init
+Timing /     0.80 ms /     0.03 ms / Setup
+Timing /    69.01 ms /    68.19 ms / Connect
+Timing /    73.20 ms /     4.12 ms / Learn hosts
+Timing /    76.59 ms /     3.30 ms / Failover probe
+Timing /    77.10 ms /     0.47 ms / Resource printing done
+Timing /    77.16 ms /     0.04 ms / Time
+Timing /    85.51 ms /     8.35 ms / Qemu List
+Timing /   107.05 ms /    21.45 ms / LXC List
+Timing /   107.16 ms /     0.03 ms / Qemu/LXC listing done
+Timing /   111.27 ms /     4.10 ms / Node Status
+Timing /   118.82 ms /     7.51 ms / VM Status
+Timing /   131.34 ms /    12.47 ms / LXC
+Timing /   131.45 ms /     0.04 ms / Check existing capabilities
+Step   /   134.18 ms /     2.64 ms / Node version
+Step   /   136.62 ms /     2.36 ms / Cluster status
+Step   /   139.38 ms /     2.68 ms / Permissions (all, cached)
+Step   /   140.33 ms /     0.82 ms / Permissions for /nodes/pvex
+Step   /   909.66 ms /   769.27 ms / Storage
+Step   /   918.41 ms /     8.62 ms / Backups (last vzdump task)
+Step   /   924.39 ms /     5.88 ms / APT updates
+Timing /   924.72 ms /   793.25 ms / Node and access calls done
+Timing /   924.89 ms /     0.14 ms / Offline lookups done
+Step   /  1053.75 ms /   128.84 ms / Guest agent ping, started VM 105
+Step   /  1059.77 ms /     5.88 ms / Guest agent ping, stopped VM 102
+Timing /  1059.86 ms /   134.95 ms / Done
 ```
 
 ## Usage
