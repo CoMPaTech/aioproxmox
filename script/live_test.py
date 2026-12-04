@@ -57,13 +57,15 @@ async def main() -> None:
     def call_time(annotate: str = "Mark") -> None:
         """Call out time lapsed."""
         nonlocal diff_time
+        # One reading, so a diff never comes out larger than its total.
+        now = time.monotonic()
         _LOGGER.warning(
             "Timing / %8.2f ms / %8.2f ms / %s",
-            (time.monotonic() - start_time) * 1000,
-            (time.monotonic() - diff_time) * 1000,
+            (now - start_time) * 1000,
+            (now - diff_time) * 1000,
             annotate,
         )
-        diff_time = time.monotonic()
+        diff_time = now
 
     async with aiohttp.ClientSession() as session:
         call_time("Init")
@@ -92,14 +94,17 @@ async def main() -> None:
         await pve.learn_hosts_from_cluster()
         call_time("Learn hosts")
         _LOGGER.warning("Hosts known for failover: %s", ", ".join(pve.hosts))
-        # Exercises the failover probe (access/ticket, without credentials)
-        # against a real host: it must answer, so the client stays put.
-        moved = await pve.failover()
-        call_time("Failover probe")
-        if moved:
-            _LOGGER.error("Probe did not accept %s; moved to %s", args.host, pve.host)
-        else:
-            _LOGGER.warning("Probe accepted the current host %s", pve.host)
+        # The failover probe (access/ticket, without credentials) must
+        # accept every node that is up. Asked directly rather than through
+        # failover(): that returns False both when the current host answers
+        # and when no host does, and it may move the client.
+        for host in pve.hosts:
+            accepted = await pve._answers(host)  # noqa: SLF001
+            call_time(f"Failover probe {host}")
+            if accepted:
+                _LOGGER.warning("Probe accepted %s", host)
+            else:
+                _LOGGER.error("Probe did not accept %s", host)
 
         for resource in cluster.resources:
             _LOGGER.warning(
