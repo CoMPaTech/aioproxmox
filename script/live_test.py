@@ -3,12 +3,16 @@
 
 import argparse
 import asyncio
+from collections.abc import Awaitable
+import getpass
 import logging
 import time
+from typing import Any
 
 import aiohttp
 
 import aioproxmox
+from aioproxmox.privileges import privileges_for
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -18,9 +22,33 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description="Example")
     parser.add_argument("host", type=str, help="IP or FQDN.")
     parser.add_argument("user", type=str, help="User as user(name)@{realm}.")
-    parser.add_argument("password", type=str, help="User password")
-    parser.add_argument("--verify_ssl", type=bool, default=False, help="Verify SSL")
+    parser.add_argument(
+        "password",
+        type=str,
+        nargs="?",
+        help="User password; asked for when left out (keeps it out of shell history)",
+    )
+    parser.add_argument(
+        "--otp", type=str, help="One-time code for two-factor login (TOTP)"
+    )
+    parser.add_argument(
+        "--verify_ssl",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Verify SSL (--verify_ssl / --no-verify_ssl)",
+    )
+    parser.add_argument(
+        "--timeout", type=float, default=5.0, help="Request timeout in seconds"
+    )
+    parser.add_argument(
+        "--debug", action="store_true", help="Show aioproxmox debug logging"
+    )
     args = parser.parse_args()
+    if args.password is None:
+        args.password = getpass.getpass(f"Password for {args.user}: ")
+    if args.debug:
+        logging.basicConfig(level=logging.WARNING)
+        logging.getLogger("aioproxmox").setLevel(logging.DEBUG)
 
     start_time = time.monotonic()
     diff_time = start_time
@@ -44,7 +72,9 @@ async def main() -> None:
             host=args.host,
             user=args.user,
             password=args.password,
+            otp=args.otp,
             verify_ssl=args.verify_ssl,
+            timeout=args.timeout,
         )
 
         call_time("Setup")
@@ -59,10 +89,18 @@ async def main() -> None:
         started_vm: int | None = None
         started_lxc: int | None = None
 
-        call_time("Cluster Resources")
-        _LOGGER.warning(
-            "Successfully updated %s cluster resources.", len(cluster.resources)
-        )
+        await pve.learn_hosts_from_cluster()
+        call_time("Learn hosts")
+        _LOGGER.warning("Hosts known for failover: %s", ", ".join(pve.hosts))
+        # Exercises the failover probe (access/ticket, without credentials)
+        # against a real host: it must answer, so the client stays put.
+        moved = await pve.failover()
+        call_time("Failover probe")
+        if moved:
+            _LOGGER.error("Probe did not accept %s; moved to %s", args.host, pve.host)
+        else:
+            _LOGGER.warning("Probe accepted the current host %s", pve.host)
+
         for resource in cluster.resources:
             _LOGGER.warning(
                 "- %s: %s (%s) ",
@@ -133,65 +171,114 @@ async def main() -> None:
         except Exception:
             _LOGGER.exception("Failed to fetch nodes.")
 
-        try:
-            vm_status = await pve.nodes(test_node).qemu(102).status.current()
-            call_time("VM Status")
-            _LOGGER.warning("Successfully retrieved qemu resource")
-            _LOGGER.warning(vm_status)
-        except Exception:
-            _LOGGER.exception("Failed to fetch qemu/vm.")
+        # Ask the node a guest lives on: cluster resources span all nodes.
+        node_of = {
+            resource.vmid: resource.node
+            for resource in cluster.resources
+            if isinstance(
+                resource,
+                (
+                    aioproxmox.model.pve.ClusterQemuResource,
+                    aioproxmox.model.pve.ClusterContainerResource,
+                ),
+            )
+        }
 
-        try:
-            lxc_status = await pve.nodes(test_node).lxc(501).status.current()
-            call_time("LXC")
-            _LOGGER.warning("Successfully retrieved lxc resource")
-            _LOGGER.warning(lxc_status)
-        except Exception:
-            _LOGGER.exception("Failed to fetch lxc.")
+        if started_vm:
+            try:
+                vm_status = (
+                    await pve.nodes(node_of[started_vm])
+                    .qemu(started_vm)
+                    .status.current()
+                )
+                call_time("VM Status")
+                _LOGGER.warning("Successfully retrieved qemu resource")
+                _LOGGER.warning(vm_status)
+            except Exception:
+                _LOGGER.exception("Failed to fetch qemu/vm.")
+
+        if started_lxc:
+            try:
+                lxc_status = (
+                    await pve.nodes(node_of[started_lxc])
+                    .lxc(started_lxc)
+                    .status.current()
+                )
+                call_time("LXC")
+                _LOGGER.warning("Successfully retrieved lxc resource")
+                _LOGGER.warning(lxc_status)
+            except Exception:
+                _LOGGER.exception("Failed to fetch lxc.")
 
         call_time("Check existing capabilities")
         _LOGGER.warning("Capabilities")
         _LOGGER.warning(pve.auth.capabilities)
-        call_time("Mark time")
 
-        try:
-            permissions = await pve.access.permissions()
-            call_time("Permissions fetch")
-            _LOGGER.warning("Successfully retrieved permissions resource")
-            _LOGGER.warning(permissions)
-        except Exception:
-            _LOGGER.exception("Failed to fetch permissions.")
+        async def step(label: str, call: Awaitable[Any]) -> Any:
+            """Await one call and log its own duration, failed or not."""
+            began = time.monotonic()
+            try:
+                result = await call
+            except Exception:
+                _LOGGER.exception(
+                    "Step / %7.2f ms / %s failed",
+                    (time.monotonic() - began) * 1000,
+                    label,
+                )
+                return None
+            _LOGGER.warning(
+                "Step / %7.2f ms / %s", (time.monotonic() - began) * 1000, label
+            )
+            _LOGGER.warning(result)
+            return result
 
-        try:
-            storage = await pve.nodes(test_node).storage()
-            call_time("Storage")
-            _LOGGER.warning("Successfully retrieved storage resource")
-            _LOGGER.warning(storage)
-        except Exception:
-            _LOGGER.exception("Failed to fetch storage.")
+        node = pve.nodes(test_node)
+        await step("Node version", node.version())
+        await step("Cluster status", pve.cluster.status())
+        await step("Permissions (all, cached)", pve.access.permissions())
+        # A path-scoped check leaves the cached map alone (0.1.2).
+        await step(
+            f"Permissions for /nodes/{test_node}",
+            pve.access.permissions(path=f"/nodes/{test_node}"),
+        )
+        await step("Storage", node.storage())
+        await step(
+            "Backups (last vzdump task)", node.tasks(typefilter="vzdump", limit=1)
+        )
+        await step("APT updates", node.apt().update())
+        call_time("Node and access calls done")
 
-        try:
-            backups = await pve.nodes(test_node).tasks(typefilter="vzdump", limit=1)
-            call_time("Backups")
-            _LOGGER.warning("Successfully retrieved tasks resource")
-            _LOGGER.warning(backups)
-        except Exception:
-            _LOGGER.exception("Failed to fetch backup task info.")
+        # Read from the resources already fetched - no requests (0.1.3).
+        _LOGGER.warning(
+            "By type: %s nodes, %s qemu, %s lxc, %s storage",
+            len(cluster.nodes),
+            len(cluster.qemu),
+            len(cluster.lxc),
+            len(cluster.storage),
+        )
+        # What Proxmox checks per route, from the bundled map (0.1.6).
+        for method, path in (
+            ("GET", f"nodes/{test_node}/apt/update"),
+            ("POST", f"nodes/{test_node}/status"),
+        ):
+            check = privileges_for(method, path)
+            _LOGGER.warning(
+                "Requires for %s %s: %s",
+                method,
+                path,
+                check.render() if check else "nothing stated",
+            )
+        call_time("Offline lookups done")
 
-        call_time("Time")
-        if started_vm:
-            call_time("Guest Agent running VM start")
-            agent_status = await pve.nodes(test_node).qemu(started_vm).agent.ping()
-            call_time("Guest Agent running VM complete")
-            _LOGGER.warning("Started VM result: %s", agent_status)
-        if stopped_vm:
-            call_time("Guest Agent stopped VM start")
-            agent_status = await pve.nodes(test_node).qemu(stopped_vm).agent.ping()
-            call_time("Guest Agent stopped VM complete")
-            _LOGGER.warning("Stopped VM result: %s", agent_status)
-
-        if started_vm or stopped_vm:
-            call_time("Time")
+        # ping() returns a QemuAgentStatus and raises anything else; its
+        # own timeout overrides the client's for that request (0.2.0).
+        for label, vmid in (("Started", started_vm), ("Stopped", stopped_vm)):
+            if vmid:
+                await step(
+                    f"Guest agent ping, {label.lower()} VM {vmid}",
+                    pve.nodes(node_of[vmid]).qemu(vmid).agent.ping(timeout=10),
+                )
+        call_time("Done")
 
 
 if __name__ == "__main__":

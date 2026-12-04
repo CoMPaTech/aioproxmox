@@ -12,36 +12,33 @@ This library was built out of necessity because existing ecosystem integrations 
 * **Unified REST Client:** Centralized HTTP architecture managing internal auth tickets, cookie construction, and CSRF token propagation seamlessly.
 * **Granular Telemetry Models:** Distinct dataclasses separating cluster maps from deep host (`NodeStatus`), VM (`QemuStatus`), and container (`LXCStatus`) sensor profiles.
 * **Smart Reconciliation:** Automated cache pruning to instantly evict vanished or decommissioned resources from tracking tables using fast set operations.
+* **Password, Two-Factor or API Token:** Log in with a password (with a TOTP one-time code via `otp=`) or with an API token (`token_name=` / `token_value=`). An expired ticket is renewed, or the password used again, without the caller noticing; a one-time code is never sent twice.
+* **Cluster Failover:** The client learns the other nodes of the cluster (`learn_hosts_from_cluster()`) and moves to the next one that answers when its host goes away. See [Falling back to another node](docs/failover.md).
+* **Required Privileges:** `aioproxmox.privileges` tells which Proxmox privilege a route checks, generated from Proxmox's own API schema.
 
 ## Performance
 
-PVE calls can be intense, the `live_test.py` script adds basic timing, especially storage is expensive. Example for a one-node cluster with only local storage:
+PVE calls can be intense, the `live_test.py` script adds basic timing, especially storage is expensive. Every call is also logged on its own `Step` line with its duration, failed or not. Example for a one-node cluster with only local storage:
 
 ```text
 Marker / Total time / Diff. time / Progress
-Timing /    0.15 ms /    0.15 ms / Init
-Timing /    0.20 ms /    0.02 ms / Setup
-Timing /   69.37 ms /   69.15 ms / Connect
-Timing /   69.52 ms /    0.07 ms / Cluster Resources
-Timing /   69.67 ms /    0.14 ms / Resource printing done
-Timing /   69.72 ms /    0.04 ms / Time
-Timing /   80.22 ms /   10.49 ms / Qemu List
-Timing /  101.04 ms /   20.75 ms / LXC List
-Timing /  101.16 ms /    0.03 ms / Qemu/LXC listing done
-Timing /  105.41 ms /    4.24 ms / Node Status
-Timing /  110.88 ms /    5.42 ms / VM Status
-Timing /  126.18 ms /   15.24 ms / LXC
-Timing /  126.33 ms /    0.06 ms / Check existing capabilities
-Timing /  126.39 ms /    0.05 ms / Mark time
-Timing /  130.49 ms /    4.08 ms / Permissions fetch
-Timing / 1784.85 ms / 1654.30 ms / Storage
-Timing / 1793.08 ms /    8.13 ms / Backups
-Timing / 1793.17 ms /    0.04 ms / Time
-Timing / 1793.20 ms /    0.00 ms / Guest Agent running VM start
-Timing / 1944.55 ms /  151.33 ms / Guest Agent running VM complete
-Timing / 1944.75 ms /    0.08 ms / Guest Agent stopped VM start
-Timing / 1950.67 ms /    5.90 ms / Guest Agent stopped VM complete
-Timing / 1950.75 ms /    0.03 ms / Time
+Timing /    0.58 ms /    0.58 ms / Init
+Timing /    0.64 ms /    0.02 ms / Setup
+Timing /   69.18 ms /   68.52 ms / Connect
+Timing /   72.76 ms /    3.51 ms / Learn hosts
+Timing /   75.54 ms /    2.74 ms / Failover probe
+Timing /   76.06 ms /    0.47 ms / Resource printing done
+Timing /   76.16 ms /    0.07 ms / Time
+Timing /   84.19 ms /    8.01 ms / Qemu List
+Timing /  102.48 ms /   18.26 ms / LXC List
+Timing /  102.58 ms /    0.03 ms / Qemu/LXC listing done
+Timing /  106.37 ms /    3.79 ms / Node Status
+Timing /  116.09 ms /    9.67 ms / VM Status
+Timing /  129.01 ms /   12.83 ms / LXC
+Timing /  129.11 ms /    0.04 ms / Check existing capabilities
+Timing / 1096.96 ms /  967.84 ms / Node and access calls done
+Timing / 1097.17 ms /    0.18 ms / Offline lookups done
+Timing / 1222.80 ms /  125.61 ms / Done
 ```
 
 ## Usage
@@ -97,7 +94,7 @@ if __name__ == "__main__":
 | **Data Format** | Untyped primitives (`dict` / `list`) | Validated `Mashumaro` Dataclasses |
 
 ```python
-"""Example implementation, see scripts/live_test.py for more examples."""
+"""Example implementation, see script/live_test.py for more examples."""
 
 from proxmoxer import ProxmoxAPI
 
@@ -127,6 +124,7 @@ print(f"Container Memory: {lxc_status.get('mem')} bytes")
 
 * [Falling back to another node](docs/failover.md) — how the client learns the cluster's other hosts, and when it moves.
 * [The Proxmox API schema](docs/schema.md) — where `schema/pve_api.json` comes from, and how the endpoints are held against it.
+* [Changelog](CHANGELOG.md) — what changed in each release.
 
 ## Development Diagnostics
 
@@ -137,5 +135,7 @@ The repository provides a diagnostic CLI utility to verify authentication mechan
 Execute the script from the root directory by providing your targeted cluster parameters:
 
 ```bash
-scripts/live_test.py <host-ip-or-fqdn> "<user@realm>" "<password>"
+script/live_test.py <host-ip-or-fqdn> "<user@realm>" ["<password>"] [--otp <code>] [--verify_ssl] [--timeout <seconds>] [--debug]
 ```
+
+Leave out the password to be asked for it, which keeps it out of your shell history. The script only reads: it starts, stops or snapshots nothing. It checks that the failover probe accepts the host it connected to, and runs every other call on the node, guest and container it finds first.
