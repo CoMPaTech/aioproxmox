@@ -12,36 +12,42 @@ This library was built out of necessity because existing ecosystem integrations 
 * **Unified REST Client:** Centralized HTTP architecture managing internal auth tickets, cookie construction, and CSRF token propagation seamlessly.
 * **Granular Telemetry Models:** Distinct dataclasses separating cluster maps from deep host (`NodeStatus`), VM (`QemuStatus`), and container (`LXCStatus`) sensor profiles.
 * **Smart Reconciliation:** Automated cache pruning to instantly evict vanished or decommissioned resources from tracking tables using fast set operations.
+* **Password, Two-Factor or API Token:** Log in with a password (with a TOTP one-time code via `otp=`) or with an API token (`token_name=` / `token_value=`). An expired ticket is renewed, and with a password a refused renewal logs in again, without the caller noticing. A one-time code is never sent twice: after a two-factor login, a ticket that can no longer be renewed (an outage of more than two hours) raises `ProxmoxAuthError`, and the caller has to log in again with a fresh code.
+* **Cluster Failover:** The client learns the other nodes of the cluster (`learn_hosts_from_cluster()`) and moves to the next one that answers when its host goes away. See [Falling back to another node](docs/failover.md).
+* **Required Privileges:** `aioproxmox.privileges` tells which Proxmox privilege a route checks, generated from Proxmox's own API schema.
 
 ## Performance
 
-PVE calls can be intense, the `live_test.py` script adds basic timing, especially storage is expensive. Example for a one-node cluster with only local storage:
+PVE calls can be intense, the `live_test.py` script adds basic timing, especially storage is expensive. Every call is also logged on its own `Step` line with its duration, failed or not. Example for a one-node cluster with only local storage:
 
 ```text
-Marker / Total time / Diff. time / Progress
-Timing /    0.15 ms /    0.15 ms / Init
-Timing /    0.20 ms /    0.02 ms / Setup
-Timing /   69.37 ms /   69.15 ms / Connect
-Timing /   69.52 ms /    0.07 ms / Cluster Resources
-Timing /   69.67 ms /    0.14 ms / Resource printing done
-Timing /   69.72 ms /    0.04 ms / Time
-Timing /   80.22 ms /   10.49 ms / Qemu List
-Timing /  101.04 ms /   20.75 ms / LXC List
-Timing /  101.16 ms /    0.03 ms / Qemu/LXC listing done
-Timing /  105.41 ms /    4.24 ms / Node Status
-Timing /  110.88 ms /    5.42 ms / VM Status
-Timing /  126.18 ms /   15.24 ms / LXC
-Timing /  126.33 ms /    0.06 ms / Check existing capabilities
-Timing /  126.39 ms /    0.05 ms / Mark time
-Timing /  130.49 ms /    4.08 ms / Permissions fetch
-Timing / 1784.85 ms / 1654.30 ms / Storage
-Timing / 1793.08 ms /    8.13 ms / Backups
-Timing / 1793.17 ms /    0.04 ms / Time
-Timing / 1793.20 ms /    0.00 ms / Guest Agent running VM start
-Timing / 1944.55 ms /  151.33 ms / Guest Agent running VM complete
-Timing / 1944.75 ms /    0.08 ms / Guest Agent stopped VM start
-Timing / 1950.67 ms /    5.90 ms / Guest Agent stopped VM complete
-Timing / 1950.75 ms /    0.03 ms / Time
+Marker /  Total time /  Diff. time / Progress
+Timing /     0.73 ms /     0.74 ms / Init
+Timing /     0.80 ms /     0.02 ms / Setup
+Timing /    67.85 ms /    67.04 ms / Connect
+Timing /    71.76 ms /     3.82 ms / Learn hosts
+Timing /    74.83 ms /     3.04 ms / Failover probe 192.168.2.83
+Timing /    75.15 ms /     0.30 ms / Resource printing done
+Timing /    75.21 ms /     0.04 ms / Time
+Timing /    84.90 ms /     9.69 ms / Qemu List
+Timing /   103.46 ms /    18.51 ms / LXC List
+Timing /   103.56 ms /     0.03 ms / Qemu/LXC listing done
+Timing /   107.49 ms /     3.92 ms / Node Status
+Timing /   114.98 ms /     7.44 ms / VM Status
+Timing /   126.80 ms /    11.76 ms / LXC
+Timing /   126.90 ms /     0.05 ms / Check existing capabilities
+Step   /   129.66 ms /     2.66 ms / Node version
+Step   /   132.12 ms /     2.36 ms / Cluster status
+Step   /   134.91 ms /     2.70 ms / Permissions (all, cached)
+Step   /   135.86 ms /     0.77 ms / Permissions for /nodes/pvex
+Step   /  3309.05 ms /  3173.12 ms / Storage
+Step   /  3316.90 ms /     7.68 ms / Backups (last vzdump task)
+Step   /  3322.48 ms /     5.47 ms / APT updates
+Timing /  3322.79 ms /  3195.87 ms / Node and access calls done
+Timing /  3322.96 ms /     0.14 ms / Offline lookups done
+Step   /  3511.70 ms /   188.70 ms / Guest agent ping, started VM 105
+Step   /  3517.82 ms /     6.00 ms / Guest agent ping, stopped VM 102
+Timing /  3517.89 ms /   194.90 ms / Done
 ```
 
 ## Usage
@@ -97,7 +103,7 @@ if __name__ == "__main__":
 | **Data Format** | Untyped primitives (`dict` / `list`) | Validated `Mashumaro` Dataclasses |
 
 ```python
-"""Example implementation, see scripts/live_test.py for more examples."""
+"""Example implementation, see script/live_test.py for more examples."""
 
 from proxmoxer import ProxmoxAPI
 
@@ -127,6 +133,7 @@ print(f"Container Memory: {lxc_status.get('mem')} bytes")
 
 * [Falling back to another node](docs/failover.md) — how the client learns the cluster's other hosts, and when it moves.
 * [The Proxmox API schema](docs/schema.md) — where `schema/pve_api.json` comes from, and how the endpoints are held against it.
+* [Changelog](CHANGELOG.md) — what changed in each release.
 
 ## Development Diagnostics
 
@@ -137,5 +144,7 @@ The repository provides a diagnostic CLI utility to verify authentication mechan
 Execute the script from the root directory by providing your targeted cluster parameters:
 
 ```bash
-scripts/live_test.py <host-ip-or-fqdn> "<user@realm>" "<password>"
+script/live_test.py <host-ip-or-fqdn> "<user@realm>" ["<password>"] [--otp <code>] [--verify_ssl] [--timeout <seconds>] [--debug]
 ```
+
+Leave out the password to be asked for it, which keeps it out of your shell history. The script only reads: it starts, stops or snapshots nothing. It checks that the failover probe accepts every host it knows of, and runs every other call on the node, guest and container it finds first.
