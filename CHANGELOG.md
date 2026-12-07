@@ -1,0 +1,113 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.2.2] - 2026-12-04
+
+### Changed
+
+- The failover probe asks `access/ticket` without credentials instead of `version` with the client's ticket or token, so credentials are no longer sent to an address the client has not verified (#78)
+- The failover probe only accepts a Proxmox answer (HTTP 200 with a JSON body). An error status, a `401` or a page that is not JSON now means the host is not there; before, any answer counted. This applies to the current host as well as to candidates (#78)
+- `check_and_refresh()` returns whether it had to log in with the password; `relogin()` takes an optional `stale_ticket` (#75, #76)
+
+### Fixed
+
+- Two-factor login sends the one-time code itself; it sent `totp:True`, so two-factor login never worked (#77)
+- A one-time code is never sent twice: with two-factor login a `401` or a refused ticket renewal is raised instead of logging in again (#77)
+- A burst of requests after an outage renews the ticket and logs in once between them, instead of once per request (fewer failed logins for fail2ban to count) (#76)
+- A ticket renewal that moved to another node or logged in with the password counts as the request's one move and one login (#75)
+- A login after a `401` fails over from the host it was made on, not the host the `401` came from (#75)
+- A client with `timeout=0` still limits its probes to `PROBE_TIMEOUT` (#75)
+
+### Security
+
+- Redirects are no longer followed for requests or logins, so the password, ticket or one-time code is not sent on to wherever a redirect points; a `3xx` is raised as `ProxmoxAPIError` (#75)
+
+## [0.2.1] - 2026-12-03
+
+### Added
+
+- Storage plugin types `btrfs`, `cifs`, `esxi`, `glusterfs`, `iscsi`, `iscsidirect`, `zfs` and `zfspool` (home-assistant/core#196344) (#81)
+
+### Changed
+
+- Each unknown resource type, status, architecture or storage plugin value is logged once, not on every request (#81)
+
+## [0.2.0] - 2026-11-29
+
+### Added
+
+- `QemuAgentStatus` enum (`responding`, `not_running`, `not_configured`, `vm_not_running`) (#74)
+- `request()` takes an optional `timeout` that overrides the client timeout for that request (#74)
+
+### Changed
+
+- **Breaking:** the QEMU guest agent's `ping()` returns a `QemuAgentStatus` instead of a `bool`, and takes an optional `timeout`. Errors other than the agent or VM not running are raised, so a refused permission or an unreachable node is no longer reported as a dead agent (#74)
+
+## [0.1.7] - 2026-11-24
+
+### Added
+
+- Failover to another cluster node: `learn_hosts()` and `learn_hosts_from_cluster()` collect the other nodes (the latter from `cluster/status` through the new `ClusterEndpoint.status()`), and on a connection error the client moves to the next node that answers. `host` and `hosts` say where the client is; a switch is logged as a warning. See `docs/failover.md` (#62)
+
+### Fixed
+
+- A ticket refused after a host was away for more than two hours is renewed by logging in again with the stored password, and a request refused with `401` is repeated once after that login. A `401` for an API token stays final (#62)
+
+## [0.1.6] - 2026-11-22
+
+### Added
+
+- `aioproxmox.privileges`: the privileges Proxmox checks for each API route, generated from Proxmox's own API schema (#44)
+
+### Changed
+
+- Every endpoint is checked against Proxmox's published API schema in the tests (path, method and parameter names). The schema extract and the scripts that maintain it are not part of the package (#44)
+
+## [0.1.5] - 2026-11-14
+
+### Added
+
+- `ProxmoxNodeUnreachableError`, a `ProxmoxAPIError` with the HTTP status and request path, raised when Proxmox answers that the node is unreachable (#59)
+
+## [0.1.4] - 2026-11-05
+
+### Fixed
+
+- Cluster resources of type `pool`, `sdn` and `openvz` are skipped without being reported as unknown (#56)
+
+## [0.1.3] - 2026-11-02
+
+### Added
+
+- `ProxmoxSSLError`, `ProxmoxTimeoutError`, `ProxmoxConnectionError` and `ProxmoxResponseError` for SSL failures, timeouts, connection problems and unreadable responses (#51)
+- Cluster resources by type: nodes, QEMU virtual machines, LXC containers and storage (#51)
+
+### Changed
+
+- Hostnames and IPv6 addresses are handled consistently, including a port given with the host (#51)
+- Finding a VM's node searches both QEMU and LXC resources (#51)
+- Error responses include details from the response body when there are any (#51)
+
+### Fixed
+
+- A `401` raises `ProxmoxAuthError` (#51)
+
+## [0.1.2] - 2026-10-21
+
+### Added
+
+- Permission checks can target a single path without replacing the client's cached permissions; leaving out the path still reads and caches the full map (#48)
+
+### Fixed
+
+- Permission inheritance respects exact-path privileges, propagation, and paths left out of the result at the top level (#48)
+
+## [0.1.0] - 2026-10-12
+
+### Changed
+
+- First stable release, following the `0.0.x` alpha releases (#47)
