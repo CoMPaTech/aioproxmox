@@ -297,8 +297,8 @@ def test_offline_node_without_capacity_fields():
     assert node.uptime is None
 
 
-def test_offline_node_guests_without_name(caplog):
-    """Guests on an offline node may omit or null their name, but still parse."""
+def test_offline_node_guests_without_stats(caplog):
+    """Guests on an offline node still parse when PVE omits their name and stats."""
     payload = {
         "resources": [
             {
@@ -318,11 +318,7 @@ def test_offline_node_guests_without_name(caplog):
                 "vmid": 114,
                 "node": "pve-02",
                 "type": "lxc",
-                "status": "stopped",
-                "template": 0,
-                "maxcpu": 1,
-                "maxmem": 512,
-                "maxdisk": 4096,
+                "status": "unknown",
             },
         ]
     }
@@ -332,6 +328,13 @@ def test_offline_node_guests_without_name(caplog):
 
     assert len(collection.resources) == 2
     assert [resource.name for resource in collection.resources] == ["", ""]
+    container = collection.resources[1]
+    assert (
+        container.template,
+        container.maxcpu,
+        container.maxmem,
+        container.maxdisk,
+    ) == (0, 0, 0, 0)
     assert not caplog.records
 
 

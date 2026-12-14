@@ -273,13 +273,22 @@ class NodeAptUpdate(DataClassDictMixin):
     items: list[NodeAptUpdateProperty]
 
 
+# PVE drops these about 5 minutes after a node goes offline, see
+# extract_vm_stats in pve-manager PVE/API2Tools.pm
+_GUEST_STATS_KEYS = ("template", "maxcpu", "maxmem", "maxdisk")
+
+
 class _ClusterGuestResource(ProxmoxVEDataClass):
-    """Base for cluster-level guests that Proxmox may list without a name."""
+    """Base for cluster-level guests that Proxmox may list without stats."""
 
     @classmethod
     def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
-        """Default the name, which PVE omits for guests on an offline node."""
-        return {**d, "name": d.get("name") or ""}
+        """Default the values PVE omits once an offline node's stats expire."""
+        return {
+            **d,
+            "name": d.get("name") or "",
+            **{key: d.get(key) or 0 for key in _GUEST_STATS_KEYS},
+        }
 
 
 @dataclass(slots=True)
