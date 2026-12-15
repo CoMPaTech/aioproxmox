@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The failover probe asks `access/ticket` without credentials instead of `version` with the client's ticket or token, so credentials are no longer sent to an address the client has not verified (#78)
-- The failover probe only accepts a Proxmox answer (HTTP 200 with a JSON body). An error status, a `401` or a page that is not JSON now means the host is not there; before, any answer counted. This applies to the current host as well as to candidates (#78)
+- The failover probe asks `access/ticket` without credentials instead of `version` with the client's ticket or token, so credentials are no longer sent to an address the client has not heard from yet (#78)
+- The failover probe only accepts an answer that looks like Proxmox's: HTTP 200 or 201 with a JSON body. An error status, a `401` or a page that is not JSON now means the host is not there; before, any answer counted. This applies to the current host as well as to candidates. The probe checks what the answer looks like, not which host gave it: with `verify_ssl` off, anything on a reused address that answers with JSON still passes (#78)
 - `check_and_refresh()` returns whether it had to log in with the password; `relogin()` takes an optional `stale_ticket` (#75, #76)
 
 ### Fixed
