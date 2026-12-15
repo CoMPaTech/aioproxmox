@@ -297,6 +297,47 @@ def test_offline_node_without_capacity_fields():
     assert node.uptime is None
 
 
+def test_offline_node_guests_without_stats(caplog):
+    """Guests on an offline node still parse when PVE omits their name and stats."""
+    payload = {
+        "resources": [
+            {
+                "id": "qemu/154",
+                "vmid": 154,
+                "name": None,
+                "node": "pve-02",
+                "type": "qemu",
+                "status": "stopped",
+                "template": 0,
+                "maxcpu": 2,
+                "maxmem": 2048,
+                "maxdisk": 10240,
+            },
+            {
+                "id": "lxc/114",
+                "vmid": 114,
+                "node": "pve-02",
+                "type": "lxc",
+                "status": "unknown",
+            },
+        ]
+    }
+
+    with caplog.at_level(logging.ERROR):
+        collection = ClusterResourcesCollection.from_dict(payload)
+
+    assert len(collection.resources) == 2
+    assert [resource.name for resource in collection.resources] == ["", ""]
+    container = collection.resources[1]
+    assert (
+        container.template,
+        container.maxcpu,
+        container.maxmem,
+        container.maxdisk,
+    ) == (0, 0, 0, 0)
+    assert not caplog.records
+
+
 def test_cluster_collection_default_empty():
     """Ensure the collection defaults to no resources."""
     collection = ClusterResourcesCollection()
