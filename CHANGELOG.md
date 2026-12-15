@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.2] - 2026-12-04
+## [0.2.2] - 2026-12-15
 
 ### Changed
 
@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Guests on a node that has been offline for more than about 5 minutes are listed with an empty name and zero for `template`, `maxcpu`, `maxmem` and `maxdisk`, instead of being dropped with a parse error; Proxmox no longer sends those values once the node's stats expire (#85)
 - Two-factor login sends the one-time code itself; it sent `totp:True`, so two-factor login never worked (#77)
 - A one-time code is never sent twice: with two-factor login a `401` or a refused ticket renewal is raised instead of logging in again (#77)
 - A burst of requests after an outage renews the ticket and logs in once between them, instead of once per request (fewer failed logins for fail2ban to count) (#76)
