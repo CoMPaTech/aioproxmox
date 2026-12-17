@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-17
+
+### Added
+
+- `verify_ssl` on `ProxmoxVE` and `ProxmoxHTTPAuthBase` takes an `ssl.SSLContext` as well as a `bool`, so a cluster that signs its own certificates can be verified against its CA; the context is used for the login, every request and the failover probe. See `docs/certificates.md` (#88)
+
 ## [0.2.2] - 2026-12-17
 
 ### Changed
