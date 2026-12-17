@@ -498,7 +498,7 @@ class ProxmoxVE:
         holds every 401 back for about three seconds, and a probe ends
         sooner than that; `access/ticket` answers at once.
 
-        Only a Proxmox answer counts: 200 with a JSON body. A web page,
+        Only a Proxmox answer counts: 200 or 201 with a JSON body. A web page,
         another status or no answer at all is a host the client does not
         move to. The host is asked by its own
         address and the client left where it is, so the requests running
