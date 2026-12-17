@@ -41,10 +41,14 @@ executor.
 
 ## When a certificate is refused
 
-A certificate that does not verify raises `ProxmoxSSLError`. It never
-moves the client to another node: that host is there, and what is wrong
-with it is for the user to hear about. A node the client falls back to is
-asked by the address the cluster names, so its certificate has to be valid
-for that address too; a certificate that names only the node wants the
-nodes learned by name with `learn_hosts()`. See
-[Falling back to another node](failover.md).
+A certificate on the host in use that does not verify raises
+`ProxmoxSSLError`, and the client does not move for it: that host is
+there, and what is wrong with it is for the user to hear about.
+
+A node the client might fall back to is different. Its certificate is
+checked when the client asks whether it is there, and one that does not
+verify counts as no answer: that node is passed over for the next one, and
+the caller does not see the error. It is asked by the address the cluster
+names, so its certificate has to be valid for that address; a certificate
+that names only the node wants the nodes learned by name with
+`learn_hosts()`. See [Falling back to another node](failover.md).
