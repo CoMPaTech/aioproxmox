@@ -357,12 +357,12 @@ class ProxmoxVE:
 
         Once the caller has read the permissions (`access.permissions()`),
         the client tries to read them again before the next request when
-        they are older than `permissions_max_age` seconds, so a privilege
-        revoked in Proxmox doesn't stay in `pve.permissions` for long. It is
-        best effort: a read that fails keeps the old permissions until the
-        next try, and an object the caller already holds never changes -
-        `pve.permissions` becomes a new one, so compare the two to see
-        whether anything changed. `None` turns this off; anything else must
+        they are older than `permissions_max_age` seconds. A privilege revoked
+        in Proxmox is gone from `pve.permissions` after the next read that
+        succeeds. It is best effort: a read that fails keeps the old
+        permissions until the next try, and an object the caller already
+        holds never changes - `pve.permissions` becomes a new one, so read it
+        again and compare the two to see whether anything changed. `None` turns this off; anything else must
         be more than 0.
         """
         if permissions_max_age is not None and permissions_max_age <= 0:
