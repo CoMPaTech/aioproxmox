@@ -27,6 +27,9 @@ CHECKS: dict[tuple[str, str], tuple[tuple[str, tuple[str, ...], bool], ...]] = {
     ("POST", "nodes/{node}/lxc/{vmid}/status/reboot"): (
         ("/vms/{vmid}", ("VM.PowerMgmt",), False),
     ),
+    ("POST", "nodes/{node}/lxc/{vmid}/status/shutdown"): (
+        ("/vms/{vmid}", ("VM.PowerMgmt",), False),
+    ),
     ("POST", "nodes/{node}/lxc/{vmid}/status/start"): (
         ("/vms/{vmid}", ("VM.PowerMgmt",), False),
     ),

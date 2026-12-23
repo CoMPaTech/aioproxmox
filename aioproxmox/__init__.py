@@ -11,7 +11,7 @@ from typing import Any
 
 import aiohttp
 
-from .const import DEFAULT_PVE_PORT, PROBE_TIMEOUT
+from .const import DEFAULT_PVE_PORT, PERMISSIONS_MAX_AGE, PROBE_TIMEOUT
 from .endpoints import AccessEndpoint, ClusterEndpoint, NodeEndpoint
 from .exceptions import (
     ProxmoxAPIError,
@@ -346,6 +346,7 @@ class ProxmoxVE:
         token_name: str | None = None,
         token_value: str | None = None,
         service: str = "PVE",
+        permissions_max_age: float | None = PERMISSIONS_MAX_AGE,
     ) -> None:
         """HTTPS Backend for Proxmox Virtualisation Engine.
 
@@ -353,7 +354,19 @@ class ProxmoxVE:
         Proxmox that presents a certificate from a private CA: load that CA
         into the context and the login, every request and the probe of
         another node verify against it. See docs/certificates.md.
+
+        Once the caller has read the permissions (`access.permissions()`),
+        the client tries to read them again before the next request when
+        they are older than `permissions_max_age` seconds. A privilege revoked
+        in Proxmox is gone from `pve.permissions` after the next read that
+        succeeds. It is best effort: a read that fails keeps the old
+        permissions until the next try, and an object the caller already
+        holds never changes - `pve.permissions` becomes a new one, so read it
+        again and compare the two to see whether anything changed. `None` turns this off; anything else must
+        be more than 0.
         """
+        if permissions_max_age is not None and permissions_max_age <= 0:
+            raise ValueError("permissions_max_age must be more than 0, or None")
         host = _normalize_host(host)
 
         if not port:
@@ -370,6 +383,14 @@ class ProxmoxVE:
         self.verify_ssl = verify_ssl
         self.timeout = timeout
         self.permissions = PVEPermissions()
+        self.permissions_max_age = permissions_max_age
+        # When the whole-tree permissions were last read; None until a caller
+        # reads them, and only then does the client keep them current.
+        self.permissions_read_at: float | None = None
+        # When the read behind `permissions` started: an older read that
+        # finishes later must not replace a newer one.
+        self.permissions_taken_at: float | None = None
+        self._permissions_lock = asyncio.Lock()
         self.cluster_resources = ClusterResourcesCollection()
         self.cluster_cache = ClusterCache()
 
@@ -598,6 +619,47 @@ class ProxmoxVE:
                 return True
             return False
 
+    def _permissions_stale(self) -> bool:
+        """Whether permissions a caller read are older than allowed."""
+        return (
+            self.permissions_max_age is not None
+            and self.permissions_read_at is not None
+            and time.monotonic() - self.permissions_read_at >= self.permissions_max_age
+        )
+
+    async def _refresh_stale_permissions(self, timeout: float | None) -> None:
+        """Read the permissions again once they are older than allowed.
+
+        `timeout` is the request's own: neither the read nor the wait for
+        another request that is reading them takes longer. A wait that runs
+        out leaves the permissions as they are for this request.
+
+        A login that is refused or a host that is gone is raised: the
+        request that triggered this would run into it as well. Any other
+        error keeps the permissions there were, and the next try waits
+        another `permissions_max_age`.
+        """
+        if not self._permissions_stale():
+            return
+        try:
+            async with asyncio.timeout(timeout or self.timeout or None):
+                await self._permissions_lock.acquire()
+        except TimeoutError:
+            _LOGGER.debug("Permissions are being read already; not waiting longer")
+            return
+        try:
+            # Asked again: a request that held the lock may have read them.
+            if not self._permissions_stale():
+                return
+            await self.access.permissions(timeout=timeout)
+        except ProxmoxAuthError, ProxmoxConnectionError:
+            raise
+        except ProxmoxError as err:
+            _LOGGER.debug("Could not read the permissions again: %s", err)
+            self.permissions_read_at = time.monotonic()
+        finally:
+            self._permissions_lock.release()
+
     async def request(
         self,
         method: str,
@@ -624,7 +686,12 @@ class ProxmoxVE:
         The two can meet in one request - the ticket is refused on the node
         the client has just moved to, or the login finds the host gone -
         and each is answered once, in whichever order they come.
+
+        Permissions that have grown older than `permissions_max_age` are
+        read again first.
         """
+        if path != "access/permissions":
+            await self._refresh_stale_permissions(timeout)
         host_before = self.host
         # One login and one move at most: every turn uses up one of them,
         # the renewal's included.
