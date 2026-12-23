@@ -8,8 +8,8 @@ Most Proxmox clients, [proxmoxer](https://github.com/proxmoxer/proxmoxer) first 
 
 aioproxmox takes the other route, and models what it fetches:
 
-* **Reads return typed models.** Endpoints return dataclasses, not dicts. The models are written from Proxmox's API documentation and then checked against what clusters actually send, so they also accept what the documentation leaves out: guests on an offline node arrive without a name, and an HDD reports its wearout as `"N/A"`.
-* **Every path is checked against Proxmox's own API schema.** A route the schema doesn't know fails the tests, and the privilege each route needs comes from the same schema (see [The Proxmox API schema](docs/schema.md)).
+* **Reads return typed models.** Endpoints return dataclasses, not dicts. The models are written from Proxmox's API documentation and then checked against what clusters actually send, so they also accept what the documentation leaves out: guests on an offline node arrive without a name, and storage that is offline reports no capacity at all.
+* **Every route the endpoints call is checked against Proxmox's own API schema.** A route the schema doesn't know fails the tests, and where the schema states which privilege a route checks, `aioproxmox.privileges` tells you (see [The Proxmox API schema](docs/schema.md)).
 * **The client handles a cluster.** It renews tickets, logs in again where it may, and moves to another node when its host goes away (see [Falling back to another node](docs/failover.md)).
 * **Releases are built and published from CI**, so each version on PyPI can be traced to its source.
 

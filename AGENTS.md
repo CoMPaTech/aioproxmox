@@ -22,7 +22,7 @@ aioproxmox is deliberately not a thin path-to-JSON wrapper like proxmoxer. It mo
   - `ProxmoxVE` holds the host list, failover, `request()` and the endpoint roots (`cluster`, `access`, `nodes(node)`).
   - Auth classes: `ProxmoxHTTPAuth` (password, optional TOTP) and `ProxmoxHTTPApiTokenAuth` (API token), both on `ProxmoxHTTPAuthBase`.
 - `aioproxmox/endpoints.py`: the chainable paths (`pve.nodes("pvex").qemu(102).status.current()`), see Design for what they return.
-- `aioproxmox/model/pve.py`: mashumaro dataclasses on `ProxmoxVEDataClass`. Unknown enum values are logged once (`_log_unknown`), not raised.
+- `aioproxmox/model/pve.py`: mashumaro dataclasses on `ProxmoxVEDataClass`. An enum parsed from Proxmox's answers falls back to `UNKNOWN` through `_missing_` and logs the value once (`_log_unknown`), rather than raising; a new one does the same.
 - `aioproxmox/exceptions.py`: everything derives from `ProxmoxError`. HA maps `ProxmoxAuthError`, `ProxmoxConnectionError` (with `ProxmoxSSLError`, `ProxmoxTimeoutError`) and `ProxmoxAPIError` to setup, auth and not-ready states.
 - `aioproxmox/privileges.py` with `_privilege_data.py`: which privilege a route checks. The data file is generated; never edit it by hand.
 - `schema/pve_api.json`: trimmed extract of Proxmox's `apidoc.js` (paths, methods, parameter names, enum values, permission checks). See `docs/schema.md`.
@@ -43,7 +43,7 @@ aioproxmox is deliberately not a thin path-to-JSON wrapper like proxmoxer. It mo
 - **Failover and auth are subtle; read `docs/failover.md` before touching them.**
   - Each request moves host at most once and logs in again at most once.
   - A one-time code is never sent twice. After a two-factor login, a ticket that can't be renewed raises `ProxmoxAuthError`.
-  - The failover probe asks `access/ticket` without credentials. Credentials are never sent to a host that hasn't answered like Proxmox yet.
+  - Credentials go to the configured host, and to another host only after the failover probe has seen it answer like Proxmox: the probe asks `access/ticket` without credentials before the client switches to a candidate.
   - The configured host stays first in the host list, and known hosts keep their place.
 - **`verify_ssl`** is `True`, `False` or an `ssl.SSLContext`, and the same value is used for the login, every request and the probe (`docs/certificates.md`).
 - **Errors:** map aiohttp and HTTP errors to the `aioproxmox.exceptions` types. Don't let a bare `aiohttp` or `KeyError` escape to the caller.
