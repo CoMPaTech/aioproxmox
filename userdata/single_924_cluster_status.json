@@ -1,0 +1,14 @@
+{
+  "data": [
+    {
+      "name": "pve-01",
+      "online": 1,
+      "type": "node",
+      "level": "",
+      "local": 1,
+      "nodeid": 0,
+      "id": "node/pve-01",
+      "ip": "192.0.2.10"
+    }
+  ]
+}

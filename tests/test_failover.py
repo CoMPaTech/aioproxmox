@@ -19,6 +19,7 @@ from aioproxmox.exceptions import (
     ProxmoxConnectionError,
     ProxmoxSSLError,
 )
+from aioproxmox.model.pve import ClusterStatus, ClusterStatusCluster, ClusterStatusNode
 
 
 def _client_with_session() -> tuple[ProxmoxVE, AsyncMock]:
@@ -189,10 +190,22 @@ async def test_learn_hosts_from_cluster_status():
     session.request.return_value.__aenter__.return_value = _response(
         200,
         [
-            {"type": "cluster", "name": "lab", "nodes": 3},
-            {"type": "node", "name": "pve1", "ip": "192.0.2.1", "local": 1},
-            {"type": "node", "name": "pve2", "ip": "192.0.2.2", "local": 0},
-            {"type": "node", "name": "pve3", "ip": "192.0.2.3"},
+            {"type": "cluster", "id": "cluster", "name": "lab", "nodes": 3},
+            {
+                "type": "node",
+                "id": "node/pve1",
+                "name": "pve1",
+                "ip": "192.0.2.1",
+                "local": 1,
+            },
+            {
+                "type": "node",
+                "id": "node/pve2",
+                "name": "pve2",
+                "ip": "192.0.2.2",
+                "local": 0,
+            },
+            {"type": "node", "id": "node/pve3", "name": "pve3", "ip": "192.0.2.3"},
         ],
     )
 
@@ -214,19 +227,125 @@ async def test_learning_hosts_survives_a_refused_status_read():
 
 
 @pytest.mark.asyncio
-async def test_cluster_status_lists_the_nodes():
-    """cluster/status: the cluster entry and one entry per node, dicts only."""
+async def test_cluster_status_models_the_cluster_and_its_nodes():
+    """cluster/status: the cluster entry and one model per node."""
     mock_client = MagicMock()
     mock_client.request = AsyncMock(
         return_value=[
-            {"type": "cluster", "name": "lab"},
-            {"type": "node", "name": "pve1", "ip": "192.0.2.1", "local": 1},
-            "nonsense",
+            {
+                "type": "cluster",
+                "id": "cluster",
+                "name": "lab",
+                "nodes": 2,
+                "quorate": 1,
+                "version": 4,
+                "cluster-id": "0123abcd",
+            },
+            {
+                "type": "node",
+                "id": "node/pve1",
+                "name": "pve1",
+                "ip": "192.0.2.1",
+                "local": 1,
+                "nodeid": 1,
+                "online": 1,
+                "level": "c",
+            },
+            {
+                "type": "node",
+                "id": "node/pve2",
+                "name": "pve2",
+                "ip": "192.0.2.2",
+                "local": 0,
+                "nodeid": 2,
+                "online": 0,
+                "level": "",
+            },
         ]
     )
-    entries = await ClusterEndpoint(mock_client).status()
-    assert [entry["type"] for entry in entries] == ["cluster", "node"]
+
+    status = await ClusterEndpoint(mock_client).status()
+
     mock_client.request.assert_called_with("GET", "cluster/status")
+    assert status.cluster == ClusterStatusCluster(
+        id="cluster",
+        name="lab",
+        nodes=2,
+        quorate=True,
+        version=4,
+        cluster_id="0123abcd",
+    )
+    assert [(n.name, n.ip, n.nodeid) for n in status.nodes] == [
+        ("pve1", "192.0.2.1", 1),
+        ("pve2", "192.0.2.2", 2),
+    ]
+    # Proxmox sends 0/1, which equal False/True: check that they became bools
+    pve1, pve2 = status.nodes
+    assert status.cluster is not None
+    assert status.cluster.quorate is True
+    assert pve1.local is True
+    assert pve1.online is True
+    assert pve2.local is False
+    assert pve2.online is False
+
+
+@pytest.mark.asyncio
+async def test_cluster_status_of_a_standalone_node(
+    mock_cluster_status: list[dict[str, Any]],
+):
+    """A node outside a cluster answers with its own entry and no cluster one."""
+    mock_client = MagicMock()
+    mock_client.request = AsyncMock(return_value=mock_cluster_status)
+
+    status = await ClusterEndpoint(mock_client).status()
+
+    assert status.cluster is None
+    assert status.nodes == [
+        ClusterStatusNode(
+            id="node/pve-01",
+            name="pve-01",
+            ip="192.0.2.10",
+            level="",
+            local=True,
+            nodeid=0,
+            online=True,
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_cluster_status_skips_what_it_cannot_read(
+    caplog: pytest.LogCaptureFixture,
+):
+    """Non-objects, unknown types and broken entries are left out, not raised."""
+    mock_client = MagicMock()
+    mock_client.request = AsyncMock(
+        return_value=[
+            "nonsense",
+            {"type": "quorum", "id": "quorum/1", "name": "q"},
+            {"type": "node", "id": "node/broken"},
+            {"type": "node", "id": "node/pve1", "name": "pve1", "ip": "192.0.2.1"},
+        ]
+    )
+
+    status = await ClusterEndpoint(mock_client).status()
+
+    assert status.cluster is None
+    assert [node.name for node in status.nodes] == ["pve1"]
+    assert "not an object: 'nonsense'" in caplog.text
+    assert "Skipping unknown cluster/status type: 'quorum'" in caplog.text
+    assert "Failed to parse cluster/status entry 'node/broken'" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_cluster_status_that_is_not_a_list_is_empty():
+    """An answer that is not a list holds no entries."""
+    mock_client = MagicMock()
+    mock_client.request = AsyncMock(return_value={"unexpected": True})
+
+    status = await ClusterEndpoint(mock_client).status()
+
+    assert status == ClusterStatus()
 
 
 @pytest.mark.asyncio
