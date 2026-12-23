@@ -12,6 +12,8 @@ from aioproxmox.model.pve import (
     ClusterResourcesCollection,
     ClusterStorageResource,
     OperationalStatus,
+    QemuStatus,
+    QmpStatus,
     ResourceType,
     StoragePluginType,
     deserialize_resource_list,
@@ -345,3 +347,52 @@ def test_cluster_collection_default_empty():
     assert not collection.resources
     assert not list(collection)
     assert not ClusterResourcesCollection.from_dict({}).resources
+
+
+def _qemu_status(qmpstatus: str) -> dict[str, object]:
+    return {
+        "vmid": 101,
+        "status": "running",
+        "qmpstatus": qmpstatus,
+        "name": "vm",
+        "cpus": 1,
+        "cpu": 0.5,
+        "mem": 1,
+        "maxmem": 1,
+        "disk": 1,
+        "maxdisk": 1,
+        "uptime": 100,
+        "netin": 0,
+        "netout": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("io-error", QmpStatus.IO_ERROR),
+        ("inmigrate", QmpStatus.INMIGRATE),
+        ("guest-panicked", QmpStatus.GUEST_PANICKED),
+        ("suspended", QmpStatus.SUSPENDED),
+    ],
+)
+def test_qemu_status_reads_every_qemu_run_state(
+    raw: str, expected: QmpStatus, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A VM in any of QEMU's run states parses, without a warning."""
+    status = QemuStatus.from_dict(_qemu_status(raw))
+
+    assert status.qmpstatus is expected
+    assert "Unknown QEMU QMP status" not in caplog.text
+
+
+def test_qemu_status_with_an_unknown_qmp_state_still_parses(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A state QEMU adds later is logged once and read as UNKNOWN."""
+    first = QemuStatus.from_dict(_qemu_status("teleporting"))
+    second = QemuStatus.from_dict(_qemu_status("teleporting"))
+
+    assert first.qmpstatus is QmpStatus.UNKNOWN
+    assert second.qmpstatus is QmpStatus.UNKNOWN
+    assert caplog.text.count("Unknown QEMU QMP status encountered: 'teleporting'") == 1

@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `qemu(...).status.current()` no longer fails for a VM in a QEMU run state `QmpStatus` didn't list (`io-error`, `inmigrate`, `suspended`, `guest-panicked` and others): `QmpStatus` knows all of QEMU's run states, and one it doesn't know is logged once and read as `QmpStatus.UNKNOWN`
+
 ## [0.2.3] - 2026-12-17
 
 ### Added
