@@ -381,13 +381,19 @@ class AccessEndpoint:
         """Endpoint initialisation."""
         self.client = client
 
-    async def permissions(self, path: str | None = None) -> PVEPermissions:
+    async def permissions(
+        self, path: str | None = None, timeout: float | None = None
+    ) -> PVEPermissions:
         """Fetch effective ACL permissions for the active session.
 
         Without ``path`` the whole tree is fetched and cached on the client.
         With ``path`` only that path is resolved, which also reflects a NoAccess
         ACL the whole-tree response cannot show; the result is not cached and
         only answers for that exact path.
+
+        `timeout` limits the whole-tree read, as `request()` takes it. When
+        two whole-tree reads overlap, the one that started last is kept,
+        whichever finishes first.
         """
         if path is not None:
             raw = await self.client.request(
@@ -395,10 +401,18 @@ class AccessEndpoint:
             )
             return PVEPermissions.from_api_response(_permission_map(raw), scope=path)
 
-        raw = _permission_map(await self.client.request("GET", "access/permissions"))
+        started = time.monotonic()
+        raw = _permission_map(
+            await self.client.request("GET", "access/permissions", timeout=timeout)
+        )
+        taken_at = getattr(self.client, "permissions_taken_at", None)
+        if isinstance(taken_at, float) and started < taken_at:
+            # A read that started later finished first; keep its answer.
+            return cast(PVEPermissions, self.client.permissions)
         self.client.permissions = PVEPermissions.from_api_response(raw)
         # From here on the client reads them again once they are old.
-        self.client.permissions_read_at = time.monotonic()
+        self.client.permissions_read_at = started
+        self.client.permissions_taken_at = started
 
         return cast(PVEPermissions, self.client.permissions)
 

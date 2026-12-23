@@ -201,3 +201,105 @@ async def test_requests_at_once_read_the_permissions_once():
 
     assert paths.count("access/permissions") == 2
     assert paths.count("nodes") == 3
+
+
+@pytest.mark.parametrize("age", [0, -1])
+def test_a_max_age_that_is_not_positive_is_refused(age: float):
+    """0 would read the permissions before every request, one by one."""
+    with pytest.raises(ValueError, match="more than 0"):
+        _client(permissions_max_age=age)
+
+
+@pytest.mark.asyncio
+async def test_the_refresh_keeps_to_the_request_timeout():
+    """The read takes the request's own timeout, not the client's."""
+    pve, session = _client(permissions_max_age=60, timeout=0)
+    _answer(
+        session, [_response(200, GRANTED), _response(200, REVOKED), _response(200, [])]
+    )
+    await pve.access.permissions()
+    _age(pve, 61)
+
+    await pve.request("GET", "nodes", timeout=5)
+
+    refresh = session.request.call_args_list[1].kwargs
+    assert refresh["url"].endswith("/access/permissions")
+    assert refresh["timeout"].total == 5
+
+
+@pytest.mark.asyncio
+async def test_a_request_does_not_wait_past_its_timeout_for_a_refresh():
+    """Another request still reading the permissions doesn't hold this one."""
+    pve, session = _client(permissions_max_age=60)
+    hanging = asyncio.Event()
+    paths: list[str] = []
+    answers = iter(
+        [
+            _response(200, GRANTED),
+            _response(200, REVOKED),  # the refresh that hangs
+            _response(200, []),
+            _response(200, []),
+        ]
+    )
+
+    def request(method: str, url: str, **_: Any) -> AsyncMock:
+        paths.append(url.split("/api2/json/", 1)[1])
+        response = next(answers)
+        hangs = len(paths) == 2
+
+        async def enter(*_: Any) -> AsyncMock:
+            if hangs:
+                await hanging.wait()
+            return response
+
+        context = AsyncMock()
+        context.__aenter__.side_effect = enter
+        return context
+
+    session.request.side_effect = request
+    before = await pve.access.permissions()
+    _age(pve, 61)
+    first = asyncio.create_task(pve.request("GET", "nodes"))
+    while len(paths) < 2:
+        await asyncio.sleep(0)
+
+    await pve.request("GET", "nodes", timeout=0.01)
+
+    assert paths == ["access/permissions", "access/permissions", "nodes"]
+    assert pve.permissions is before
+    hanging.set()
+    await first
+
+
+@pytest.mark.asyncio
+async def test_an_older_read_that_finishes_last_is_not_kept():
+    """Of two overlapping reads, the one that started last wins."""
+    pve, session = _client()
+    slow_started = asyncio.Event()
+    release_slow = asyncio.Event()
+    answers = iter([_response(200, GRANTED), _response(200, REVOKED)])
+
+    def request(method: str, url: str, **_: Any) -> AsyncMock:
+        response = next(answers)
+        first = response.json.return_value["data"] is GRANTED
+
+        async def enter(*_: Any) -> AsyncMock:
+            if first:
+                slow_started.set()
+                await release_slow.wait()
+            return response
+
+        context = AsyncMock()
+        context.__aenter__.side_effect = enter
+        return context
+
+    session.request.side_effect = request
+
+    slow = asyncio.create_task(pve.access.permissions())
+    await slow_started.wait()
+    newer = await pve.access.permissions()
+    release_slow.set()
+    await slow
+
+    assert pve.permissions is newer
+    assert pve.permissions.has_vm_permission(101, "VM.PowerMgmt") is False

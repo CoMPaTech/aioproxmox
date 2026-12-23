@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `lxc(...).status.shutdown()` shuts a container down cleanly, where `stop()` cuts it off at once
-- Once a caller has read the permissions (`access.permissions()`), the client reads them again when they are older than `permissions_max_age` (default 15 minutes), before the next request. A privilege revoked in Proxmox no longer outlives that age; `pve.permissions` is then a new object, so a caller sees a change by comparing it with the one it had. `permissions_max_age=None` turns this off
+- Once a caller has read the permissions (`access.permissions()`), the client tries to read them again before the next request when they are older than `permissions_max_age` (default 15 minutes; `None` turns this off, 0 or less is refused). `pve.permissions` is then a new object, so a caller sees a change by comparing it with the one it had. Best effort: a read that fails keeps the old permissions until the next try
+- `access.permissions()` takes a `timeout` for the whole-tree read, and raises a `ProxmoxError` for an answer that isn't a map of paths instead of an `AttributeError`
 
 ## [0.2.3] - 2026-12-17
 

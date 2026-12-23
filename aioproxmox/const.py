@@ -6,7 +6,7 @@ DEFAULT_PVE_PORT = 8006
 # the error path, where every second is added to a request that has
 # already waited out its own timeout.
 PROBE_TIMEOUT = 10.0
-# How old the permissions a caller read may get before the client reads them
-# again, in seconds. A privilege revoked in Proxmox is lost to the caller
-# within this time, without the caller having to ask again.
+# How old the permissions a caller read may get before the client tries to
+# read them again, in seconds. Best effort: a read that fails keeps the old
+# permissions until the next try, one interval later.
 PERMISSIONS_MAX_AGE = 900.0

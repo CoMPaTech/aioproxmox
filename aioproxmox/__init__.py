@@ -356,12 +356,17 @@ class ProxmoxVE:
         another node verify against it. See docs/certificates.md.
 
         Once the caller has read the permissions (`access.permissions()`),
-        the client reads them again when they are older than
-        `permissions_max_age` seconds, before the next request, so a
-        privilege revoked in Proxmox does not outlive it. `pve.permissions`
-        is then a new object; compare it with the one you had to see whether
-        anything changed. `None` turns this off.
+        the client tries to read them again before the next request when
+        they are older than `permissions_max_age` seconds, so a privilege
+        revoked in Proxmox doesn't stay in `pve.permissions` for long. It is
+        best effort: a read that fails keeps the old permissions until the
+        next try, and an object the caller already holds never changes -
+        `pve.permissions` becomes a new one, so compare the two to see
+        whether anything changed. `None` turns this off; anything else must
+        be more than 0.
         """
+        if permissions_max_age is not None and permissions_max_age <= 0:
+            raise ValueError("permissions_max_age must be more than 0, or None")
         host = _normalize_host(host)
 
         if not port:
@@ -382,6 +387,9 @@ class ProxmoxVE:
         # When the whole-tree permissions were last read; None until a caller
         # reads them, and only then does the client keep them current.
         self.permissions_read_at: float | None = None
+        # When the read behind `permissions` started: an older read that
+        # finishes later must not replace a newer one.
+        self.permissions_taken_at: float | None = None
         self._permissions_lock = asyncio.Lock()
         self.cluster_resources = ClusterResourcesCollection()
         self.cluster_cache = ClusterCache()
@@ -619,8 +627,12 @@ class ProxmoxVE:
             and time.monotonic() - self.permissions_read_at >= self.permissions_max_age
         )
 
-    async def _refresh_stale_permissions(self) -> None:
+    async def _refresh_stale_permissions(self, timeout: float | None) -> None:
         """Read the permissions again once they are older than allowed.
+
+        `timeout` is the request's own: neither the read nor the wait for
+        another request that is reading them takes longer. A wait that runs
+        out leaves the permissions as they are for this request.
 
         A login that is refused or a host that is gone is raised: the
         request that triggered this would run into it as well. Any other
@@ -629,17 +641,24 @@ class ProxmoxVE:
         """
         if not self._permissions_stale():
             return
-        async with self._permissions_lock:
+        try:
+            async with asyncio.timeout(timeout or self.timeout or None):
+                await self._permissions_lock.acquire()
+        except TimeoutError:
+            _LOGGER.debug("Permissions are being read already; not waiting longer")
+            return
+        try:
             # Asked again: a request that held the lock may have read them.
             if not self._permissions_stale():
                 return
-            try:
-                await self.access.permissions()
-            except ProxmoxAuthError, ProxmoxConnectionError:
-                raise
-            except ProxmoxError as err:
-                _LOGGER.debug("Could not read the permissions again: %s", err)
-                self.permissions_read_at = time.monotonic()
+            await self.access.permissions(timeout=timeout)
+        except ProxmoxAuthError, ProxmoxConnectionError:
+            raise
+        except ProxmoxError as err:
+            _LOGGER.debug("Could not read the permissions again: %s", err)
+            self.permissions_read_at = time.monotonic()
+        finally:
+            self._permissions_lock.release()
 
     async def request(
         self,
@@ -672,7 +691,7 @@ class ProxmoxVE:
         read again first.
         """
         if path != "access/permissions":
-            await self._refresh_stale_permissions()
+            await self._refresh_stale_permissions(timeout)
         host_before = self.host
         # One login and one move at most: every turn uses up one of them,
         # the renewal's included.
