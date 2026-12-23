@@ -275,10 +275,18 @@ async def test_cluster_status_models_the_cluster_and_its_nodes():
         version=4,
         cluster_id="0123abcd",
     )
-    assert [(n.name, n.ip, n.local, n.online, n.nodeid) for n in status.nodes] == [
-        ("pve1", "192.0.2.1", True, True, 1),
-        ("pve2", "192.0.2.2", False, False, 2),
+    assert [(n.name, n.ip, n.nodeid) for n in status.nodes] == [
+        ("pve1", "192.0.2.1", 1),
+        ("pve2", "192.0.2.2", 2),
     ]
+    # Proxmox sends 0/1, which equal False/True: check that they became bools
+    pve1, pve2 = status.nodes
+    assert status.cluster is not None
+    assert status.cluster.quorate is True
+    assert pve1.local is True
+    assert pve1.online is True
+    assert pve2.local is False
+    assert pve2.online is False
 
 
 @pytest.mark.asyncio
@@ -324,6 +332,7 @@ async def test_cluster_status_skips_what_it_cannot_read(
 
     assert status.cluster is None
     assert [node.name for node in status.nodes] == ["pve1"]
+    assert "not an object: 'nonsense'" in caplog.text
     assert "Skipping unknown cluster/status type: 'quorum'" in caplog.text
     assert "Failed to parse cluster/status entry 'node/broken'" in caplog.text
 

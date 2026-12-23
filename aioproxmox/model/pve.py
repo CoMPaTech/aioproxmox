@@ -531,6 +531,9 @@ class ClusterStatus:
         status = cls()
         for entry in raw if isinstance(raw, list) else []:
             if not isinstance(entry, dict):
+                _log_unknown(
+                    "Skipping cluster/status entry that is not an object: %r", entry
+                )
                 continue
             kind = entry.get("type")
             try:
