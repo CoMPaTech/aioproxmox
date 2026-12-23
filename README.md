@@ -1,10 +1,25 @@
 # Asynchronous Python library for Proxmox products
 
-An asynchronous, type-safe Python client tailored for extracting raw performance telemetry out of Proxmox VE clusters, nodes, and guests.
+An asynchronous, type-safe Python client for Proxmox products, starting with Proxmox VE: clusters, nodes, guests and storage.
 
 ## Why another Proxmox library
 
-This library was built out of necessity because existing ecosystem integrations and underlying client libraries have structural limitations. Whether they are synchronous bottlenecks, missing granular unnested endpoint layouts, or lacking strict runtime type enforcement. This library serves as our high-performance bridge today while we wait for any other mainstream library to catch up, open up, or accept modern async paradigms. Once they do, this phase can comfortably conclude.
+Most Proxmox clients, [proxmoxer](https://github.com/proxmoxer/proxmoxer) first among them, are thin wrappers: you name a path and get back whatever JSON Proxmox sent. That keeps them small and lets them reach the whole API, but it leaves every caller to work out what the answer means.
+
+aioproxmox takes the other route, and models what it fetches:
+
+* **Reads return typed models.** Endpoints return dataclasses, not dicts. The models are written from Proxmox's API documentation and then checked against what clusters actually send, so they also accept what the documentation leaves out: guests on an offline node arrive without a name, and an HDD reports its wearout as `"N/A"`.
+* **Every path is checked against Proxmox's own API schema.** A route the schema doesn't know fails the tests, and the privilege each route needs comes from the same schema (see [The Proxmox API schema](docs/schema.md)).
+* **The client handles a cluster.** It renews tickets, logs in again where it may, and moves to another node when its host goes away (see [Falling back to another node](docs/failover.md)).
+* **Releases are built and published from CI**, so each version on PyPI can be traced to its source.
+
+aioproxmox started as the client for Home Assistant's Proxmox VE integration, which used proxmoxer from 2019 and moved to aioproxmox in November 2026. Home Assistant was the reason, not the only audience: projects such as [proxmox-sdk](https://github.com/emersonfelipesp/proxmox-sdk) show there is a wider need for async Proxmox clients, and aioproxmox is meant for any async Python caller.
+
+So far the work has gone into a properly released async client for Proxmox VE. The aim is to cover Proxmox as a whole, more of VE and later Backup Server and Datacenter Manager, modelled the same way. The trade-off is pace: aioproxmox only covers what it has modelled, and grows one endpoint at a time.
+
+## Maintenance
+
+aioproxmox is maintained by [CoMPaTech](https://github.com/CoMPaTech), [erwindouna](https://github.com/erwindouna) and [mZ738](https://github.com/mZ738). It lives under a personal account for now; we intend to move it to a GitHub organization, so it doesn't depend on one account and more maintainers can join. If you'd like to help, open an issue.
 
 ## Features
 
