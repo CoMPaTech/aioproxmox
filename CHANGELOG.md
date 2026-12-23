@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `lxc(...).status.shutdown()` shuts a container down cleanly, where `stop()` cuts it off at once
+- Once a caller has read the permissions (`access.permissions()`), the client reads them again when they are older than `permissions_max_age` (default 15 minutes), before the next request. A privilege revoked in Proxmox no longer outlives that age; `pve.permissions` is then a new object, so a caller sees a change by comparing it with the one it had. `permissions_max_age=None` turns this off
+
 ## [0.2.3] - 2026-12-17
 
 ### Added

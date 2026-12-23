@@ -1,6 +1,7 @@
 """Helper endpoints for compatibility."""
 
 import logging
+import time
 from typing import Any, cast
 
 from .exceptions import ProxmoxAPIError, ProxmoxError, ResourceNotFoundError
@@ -341,6 +342,8 @@ class LXCStatusEndpoint:
     reboot = lxc_action("reboot")
     # Proxmox has no `restart` command for a guest; see QemuStatusEndpoint.
     restart = lxc_action("reboot")
+    # A clean shutdown, where `stop` cuts the container off at once
+    shutdown = lxc_action("shutdown")
     stop = lxc_action("stop")
 
 
@@ -353,6 +356,22 @@ class LXCEndpoint:
         self.node = node
         self.vmid = vmid
         self.status = LXCStatusEndpoint(client, node, vmid)
+
+
+def _permission_map(raw: Any) -> dict[str, dict[str, int]]:
+    """Check that `access/permissions` answered with a map of paths.
+
+    Anything else would surface as a bare `AttributeError` - and the client
+    reads the permissions before other requests once they are old, so it
+    would surface there too.
+    """
+    if not isinstance(raw, dict) or not all(
+        isinstance(privileges, dict) for privileges in raw.values()
+    ):
+        raise ProxmoxError(
+            f"Expected a map of paths from access/permissions, got {raw!r}"
+        )
+    return raw
 
 
 class AccessEndpoint:
@@ -374,10 +393,12 @@ class AccessEndpoint:
             raw = await self.client.request(
                 "GET", "access/permissions", params={"path": path}
             )
-            return PVEPermissions.from_api_response(raw, scope=path)
+            return PVEPermissions.from_api_response(_permission_map(raw), scope=path)
 
-        raw = await self.client.request("GET", "access/permissions")
+        raw = _permission_map(await self.client.request("GET", "access/permissions"))
         self.client.permissions = PVEPermissions.from_api_response(raw)
+        # From here on the client reads them again once they are old.
+        self.client.permissions_read_at = time.monotonic()
 
         return cast(PVEPermissions, self.client.permissions)
 
