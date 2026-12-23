@@ -486,6 +486,69 @@ class NodeStorageResources(ProxmoxVEDataClass):
 
 
 @dataclass(slots=True)
+class ClusterStatusCluster(ProxmoxVEDataClass):
+    """The `cluster` entry of `cluster/status`; a standalone node has none."""
+
+    id: str
+    name: str
+    # Nodes in the corosync configuration, offline ones included
+    nodes: int = 0
+    quorate: bool = False
+    # Version of the corosync configuration file
+    version: int = 0
+    cluster_id: str | None = field(default=None, metadata={"alias": "cluster-id"})
+
+
+@dataclass(slots=True)
+class ClusterStatusNode(ProxmoxVEDataClass):
+    """A `node` entry of `cluster/status`."""
+
+    id: str
+    name: str
+    # The address the node joined the cluster on (corosync's)
+    ip: str | None = None
+    # Subscription level; empty without a subscription
+    level: str | None = None
+    # Whether this is the node that answered
+    local: bool = False
+    # 0 on a standalone node
+    nodeid: int = 0
+    online: bool = False
+    # Only on a standalone node, which reports its own identifier here
+    cluster_id: str | None = field(default=None, metadata={"alias": "cluster-id"})
+
+
+@dataclass(slots=True)
+class ClusterStatus:
+    """`cluster/status`: the cluster, if there is one, and its nodes."""
+
+    cluster: ClusterStatusCluster | None = None
+    nodes: list[ClusterStatusNode] = field(default_factory=list)
+
+    @classmethod
+    def from_api(cls, raw: Any) -> Self:
+        """Sort the entries by their `type`, skipping what isn't one."""
+        status = cls()
+        for entry in raw if isinstance(raw, list) else []:
+            if not isinstance(entry, dict):
+                continue
+            kind = entry.get("type")
+            try:
+                match kind:
+                    case "cluster":
+                        status.cluster = ClusterStatusCluster.from_dict(entry)
+                    case "node":
+                        status.nodes.append(ClusterStatusNode.from_dict(entry))
+                    case _:
+                        _log_unknown("Skipping unknown cluster/status type: %r", kind)
+            except Exception:
+                _LOGGER.exception(
+                    "Failed to parse cluster/status entry %r", entry.get("id")
+                )
+        return status
+
+
+@dataclass(slots=True)
 class NodeTask(ProxmoxVEDataClass):
     """Single task status."""
 

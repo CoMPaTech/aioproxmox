@@ -455,18 +455,12 @@ class ProxmoxVE:
     async def learn_hosts_from_cluster(self) -> None:
         """Ask the cluster where else the API answers and remember it."""
         try:
-            entries = await self.cluster.status()
+            status = await self.cluster.status()
         except ProxmoxError as err:
             _LOGGER.debug("Could not read cluster/status to learn hosts: %s", err)
             return
         self.learn_hosts(
-            [
-                str(entry["ip"])
-                for entry in entries
-                if entry.get("type") == "node"
-                and entry.get("ip")
-                and not entry.get("local")
-            ]
+            [node.ip for node in status.nodes if node.ip and not node.local]
         )
 
     @property

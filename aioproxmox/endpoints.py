@@ -8,6 +8,7 @@ from .helpers import pve_cluster_cache, pve_find_node_in_cache
 from .model import PVEPermissions
 from .model.pve import (
     ClusterResourcesCollection,
+    ClusterStatus,
     ContainerResource,
     LXCStatus,
     NodeAptUpdate,
@@ -474,18 +475,15 @@ class ClusterEndpoint:
         """Endpoint initialisation."""
         self.client = client
 
-    async def status(self) -> list[dict[str, Any]]:
+    async def status(self) -> ClusterStatus:
         """Fetch `cluster/status`: the cluster entry and one entry per node.
 
-        Each node entry carries the address it joined the cluster on (`ip`)
-        and whether it is the node answering (`local`) - what `learn_hosts()`
+        Each node carries the address it joined the cluster on (`ip`) and
+        whether it is the node answering (`local`) - what `learn_hosts()`
         uses to know where else the API answers.
         """
-        raw = await self.client.request("GET", "cluster/status")
-        return (
-            [entry for entry in raw if isinstance(entry, dict)]
-            if isinstance(raw, list)
-            else []
+        return ClusterStatus.from_api(
+            await self.client.request("GET", "cluster/status")
         )
 
     async def resources(self) -> ClusterResourcesCollection:
