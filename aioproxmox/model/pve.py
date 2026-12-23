@@ -107,7 +107,13 @@ class AptArchType(StrEnum):
 
 
 class QmpStatus(StrEnum):
-    """QMP engine status of QEMU."""
+    """QMP engine status of QEMU.
+
+    QEMU's own run states, plus `stopped` and `frozen` from Proxmox. A VM
+    can be in any of them - `io-error` when its storage fails, `inmigrate`
+    while it moves - so a state not listed here falls back to `UNKNOWN`
+    instead of failing the whole status read.
+    """
 
     RUNNING = "running"
     STOPPED = "stopped"
@@ -115,6 +121,24 @@ class QmpStatus(StrEnum):
     PAUSED = "paused"
     PRELAUNCH = "prelaunch"
     POSTMIGRATE = "postmigrate"
+    DEBUG = "debug"
+    INMIGRATE = "inmigrate"
+    INTERNAL_ERROR = "internal-error"
+    IO_ERROR = "io-error"
+    FINISH_MIGRATE = "finish-migrate"
+    RESTORE_VM = "restore-vm"
+    SAVE_VM = "save-vm"
+    SHUTDOWN = "shutdown"
+    SUSPENDED = "suspended"
+    WATCHDOG = "watchdog"
+    GUEST_PANICKED = "guest-panicked"
+    COLO = "colo"
+    UNKNOWN = "unknown"
+
+    @classmethod
+    def _missing_(cls, value: Any) -> QmpStatus:
+        _log_unknown("Unknown QEMU QMP status encountered: %r", value)
+        return cls.UNKNOWN
 
 
 class StoragePluginType(StrEnum):
