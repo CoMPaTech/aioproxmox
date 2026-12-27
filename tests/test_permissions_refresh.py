@@ -9,7 +9,7 @@ import aiohttp
 import pytest
 
 from aioproxmox import ProxmoxVE
-from aioproxmox.exceptions import ProxmoxAuthError, ProxmoxError
+from aioproxmox.exceptions import ProxmoxAuthError, ProxmoxConnectionError, ProxmoxError
 
 GRANTED = {"/vms/101": {"VM.Audit": 1, "VM.PowerMgmt": 1}}
 REVOKED = {"/vms/101": {"VM.Audit": 1}}
@@ -183,6 +183,57 @@ async def test_a_refused_login_while_refreshing_is_raised():
 
     with pytest.raises(ProxmoxAuthError):
         await pve.request("GET", "nodes")
+
+
+def _failing_refresh(session: AsyncMock, error: BaseException) -> list[str]:
+    """Answer the first permissions read, fail every later one with `error`."""
+    paths: list[str] = []
+
+    def request(method: str, url: str, **_: Any) -> AsyncMock:
+        path = url.split("/api2/json/", 1)[1]
+        paths.append(path)
+        first = len(paths) == 1
+
+        async def enter(*_: Any) -> AsyncMock:
+            if path == "access/permissions" and not first:
+                raise error
+            return _response(200, GRANTED if first else [])
+
+        context = AsyncMock()
+        context.__aenter__.side_effect = enter
+        return context
+
+    session.request.side_effect = request
+    return paths
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_that_times_out_does_not_fail_the_request():
+    """A slow permissions read keeps the old ones and lets the request run."""
+    pve, session = _client(permissions_max_age=60)
+    paths = _failing_refresh(session, TimeoutError())
+    before = await pve.access.permissions()
+    _age(pve, 61)
+
+    await pve.request("GET", "nodes")
+    await pve.request("GET", "nodes")
+
+    # Read again once, then left for another `permissions_max_age`
+    assert paths == ["access/permissions", "access/permissions", "nodes", "nodes"]
+    assert pve.permissions is before
+
+
+@pytest.mark.asyncio
+async def test_a_host_gone_while_refreshing_is_raised():
+    """A host that refuses the connection is raised, as the request would be."""
+    pve, session = _client(permissions_max_age=60)
+    paths = _failing_refresh(session, aiohttp.ServerDisconnectedError())
+    await pve.access.permissions()
+    _age(pve, 61)
+
+    with pytest.raises(ProxmoxConnectionError):
+        await pve.request("GET", "nodes")
+    assert "nodes" not in paths
 
 
 @pytest.mark.asyncio

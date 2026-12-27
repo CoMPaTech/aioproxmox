@@ -369,7 +369,7 @@ def _permission_map(raw: Any) -> dict[str, dict[str, int]]:
         isinstance(privileges, dict) for privileges in raw.values()
     ):
         raise ProxmoxError(
-            f"Expected a map of paths from access/permissions, got {raw!r}"
+            f"Expected a map of paths from access/permissions, got {type(raw).__name__}"
         )
     return raw
 
@@ -391,13 +391,13 @@ class AccessEndpoint:
         ACL the whole-tree response cannot show; the result is not cached and
         only answers for that exact path.
 
-        `timeout` limits the whole-tree read, as `request()` takes it. When
+        `timeout` limits the read, as `request()` takes it. When
         two whole-tree reads overlap, the one that started last is kept,
         whichever finishes first.
         """
         if path is not None:
             raw = await self.client.request(
-                "GET", "access/permissions", params={"path": path}
+                "GET", "access/permissions", params={"path": path}, timeout=timeout
             )
             return PVEPermissions.from_api_response(_permission_map(raw), scope=path)
 

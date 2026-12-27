@@ -362,8 +362,8 @@ class ProxmoxVE:
         succeeds. It is best effort: a read that fails keeps the old
         permissions until the next try, and an object the caller already
         holds never changes - `pve.permissions` becomes a new one, so read it
-        again and compare the two to see whether anything changed. `None` turns this off; anything else must
-        be more than 0.
+        again and compare the two to see whether anything changed. `None`
+        turns this off; anything else must be more than 0.
         """
         if permissions_max_age is not None and permissions_max_age <= 0:
             raise ValueError("permissions_max_age must be more than 0, or None")
@@ -635,9 +635,10 @@ class ProxmoxVE:
         out leaves the permissions as they are for this request.
 
         A login that is refused or a host that is gone is raised: the
-        request that triggered this would run into it as well. Any other
-        error keeps the permissions there were, and the next try waits
-        another `permissions_max_age`.
+        request that triggered this would run into it as well. A read that
+        times out - the host is slow, not gone, or the probe would have
+        moved the client - or any other error keeps the permissions there
+        were, and the next try waits another `permissions_max_age`.
         """
         if not self._permissions_stale():
             return
@@ -652,6 +653,12 @@ class ProxmoxVE:
             if not self._permissions_stale():
                 return
             await self.access.permissions(timeout=timeout)
+        except ProxmoxTimeoutError as err:
+            # Before the connection errors it belongs to: raising it failed
+            # every request until a read finished in time, and the request
+            # itself may well get its answer.
+            _LOGGER.debug("Reading the permissions again timed out: %s", err)
+            self.permissions_read_at = time.monotonic()
         except ProxmoxAuthError, ProxmoxConnectionError:
             raise
         except ProxmoxError as err:
