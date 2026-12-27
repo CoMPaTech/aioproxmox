@@ -11,7 +11,7 @@ aioproxmox is deliberately not a thin path-to-JSON wrapper like proxmoxer. It mo
 - **Scope:** the aim is everything Proxmox: more of VE, then Backup Server (PBS) and Datacenter Manager (PDM). The focus so far was a properly released async library for HA, which is why the layout below is VE-only: one `ProxmoxVE` client, one `endpoints.py`, `model/pve.py` and `schema/pve_api.json`.
   - `SERVICES` in `aioproxmox/__init__.py` and the `pyproject.toml` keywords already anticipate PBS and PDM.
   - When another product is added, give it its own models, endpoints and schema extract next to the VE ones, and keep transport, auth and failover shared. Agree the layout in an issue first, rather than reshaping the VE code in passing.
-- A read returns a typed model, never the raw dict, and a command returns the task ID (UPID) Proxmox queued. A new endpoint comes with its model, its schema-checked route and its tests in the same change.
+- A read returns a typed model, never the raw dict. A command returns what Proxmox answers: the task ID (UPID) where it queues a task, `None` for the node power commands (`reboot`, `shutdown`). A new endpoint comes with its model, its schema-checked route and its tests in the same change.
 - Coverage grows one modelled endpoint at a time. Don't add a generic "get any path" helper that returns untyped data to cover more ground.
 - When the README compares this library with others, describe the design difference, not the other projects' shortcomings.
 - The repository is meant to move to a GitHub organization. Take links from `pyproject.toml` `[project.urls]` rather than hard-coding the owner in new places.
@@ -27,7 +27,8 @@ aioproxmox is deliberately not a thin path-to-JSON wrapper like proxmoxer. It mo
 - `aioproxmox/privileges.py` with `_privilege_data.py`: which privilege a route checks. The data file is generated; never edit it by hand.
 - `schema/pve_api.json`: trimmed extract of Proxmox's `apidoc.js` (paths, methods, parameter names, enum values, permission checks). See `docs/schema.md`.
 - `script/`: `live_test.py` (read-only run against a real cluster), `refresh_pve_api.py`, `generate_privileges.py`, `routes.py` (reads routes out of `endpoints.py` with `ast`).
-- `docs/`: `certificates.md`, `failover.md`, `schema.md`. Update these when the behaviour they describe changes.
+- `docs/`: `certificates.md`, `failover.md`, `schema.md`. Update these when the behaviour they describe changes. `review.md` is the review checklist.
+- `.claude/agents/reviewer.md`: the review agent for Claude Code, see Review before you push.
 
 ## Conventions
 
@@ -43,7 +44,7 @@ aioproxmox is deliberately not a thin path-to-JSON wrapper like proxmoxer. It mo
 - **Failover and auth are subtle; read `docs/failover.md` before touching them.**
   - Each request moves host at most once and logs in again at most once.
   - A one-time code is never sent twice. After a two-factor login, a ticket that can't be renewed raises `ProxmoxAuthError`.
-  - Credentials go to the configured host, and to another host only after the failover probe has seen it answer like Proxmox: the probe asks `access/ticket` without credentials before the client switches to a candidate.
+  - Credentials go to the configured host, and to another host only after the failover probe has seen it answer like Proxmox: the probe asks `access/ticket` without any of the library's credentials before the client switches to a candidate. It still goes through the caller's session, so it relies on that session carrying no credentials of its own (default headers, cookies).
   - The configured host stays first in the host list, and known hosts keep their place.
 - **`verify_ssl`** is `True`, `False` or an `ssl.SSLContext`, and the same value is used for the login, every request and the probe (`docs/certificates.md`).
 - **Errors:** map aiohttp and HTTP errors to the `aioproxmox.exceptions` types. Don't let a bare `aiohttp` or `KeyError` escape to the caller.
@@ -51,16 +52,16 @@ aioproxmox is deliberately not a thin path-to-JSON wrapper like proxmoxer. It mo
 - **Read-only by default:** `script/live_test.py` and the tests start, stop or snapshot nothing. Keep it that way.
 - **No secrets in logs, exceptions or models:** passwords, tickets, CSRF tokens, API token values and OTP codes stay in the auth objects and in request headers or bodies only.
   - Usernames, hosts, paths and VMIDs may appear in messages. Credentials never go in a URL or query string, because aiohttp errors quote the URL.
-  - A non-200 answer to `access/ticket` keeps Proxmox's body in the error. That is fine as long as the body is Proxmox's and not the request echoed back.
+  - A non-200 answer to `access/ticket` keeps the answer's body in the error, never anything from the request. With `verify_ssl` off the host isn't proven to be Proxmox, so don't add more of the answer than that.
   - Don't give the auth classes a `__repr__` or dataclass form that would print their fields.
-- **Python 3.14:** `except A, B:` (PEP 758) is valid syntax here. Don't "fix" it.
+- **Python 3.14:** `except A, B:` (PEP 758) is valid syntax here. Don't "fix" it where it appears.
 
 ## What Home Assistant expects of the library
 
 HA's `proxmoxve` integration claims these quality scale rules on the library's behalf, so a change that breaks one breaks the integration's rating. They are good practice for any async caller, so they apply to the whole library, not only to what HA uses:
 
 - **`inject-websession`:** the caller passes in the `aiohttp.ClientSession`. Never create or close a session here.
-- **`strict-typing`:** ship `py.typed` and keep mypy strict (`mypy.ini`). Public functions and models are fully typed.
+- **`strict-typing`:** ship `py.typed` and keep `mypy.ini` as it is: don't loosen it, and don't add a `# type: ignore` without an error code. Public functions and models are fully typed.
 - **`dependency-transparency`:** the source is public under an OSI license, and releases are built and published only by `release.yml` from `main`. That workflow also adds the attestation and the `v<version>` tag. Never publish by hand.
 - **No blocking I/O in the event loop:** no file reads, `time.sleep` or sync HTTP in library code. Building an `ssl.SSLContext` reads files, so that stays with the caller, in an executor.
 - **Logging:**
@@ -86,6 +87,12 @@ prek run --all-files
 Run a single tool through `script/run-in-env.sh`, e.g. `script/run-in-env.sh pytest tests/test_failover.py`.
 
 CI (`.github/workflows/test.yml`) runs the same checks on push and on pull requests from forks. `release.yml` publishes to PyPI from `main` when the version in `pyproject.toml` isn't there yet.
+
+## Review before you push
+
+Review every change against [`docs/review.md`](docs/review.md) before you push it, open or update a pull request, or suggest it to someone, and review it as hard as you would someone else's. Don't count on Copilot or CodeRabbit to catch what you missed.
+
+With Claude Code, hand the review to the `reviewer` agent (`.claude/agents/reviewer.md`). It starts from the code, not from your reasoning about it. Give it the branch or pull request, not your conclusions. Fix what it finds, or say in the pull request why you didn't.
 
 ## Changes and releases
 

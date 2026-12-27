@@ -67,9 +67,12 @@ one more node or fail for a cycle while the new host answers the probe.
 
 Each host is asked `access/ticket` - the current one whether it is still
 there, a candidate whether it can take over. Proxmox answers that to
-anyone, at once, so the probe carries no credentials: neither the ticket
-nor a token goes to an address nobody has heard from yet, which with
-`verify_ssl` off could be anything that took over a reused address.
+anyone, at once, so the probe carries none of the library's credentials:
+neither the ticket nor a token goes to an address nobody has heard from
+yet, which with `verify_ssl` off could be anything that took over a
+reused address. The probe still goes through the caller's session, so
+that holds as long as the session adds no credentials of its own
+(default headers, cookies).
 `version` without credentials would do as well, but Proxmox holds every
 `401` back for about three seconds, and a probe ends sooner than that.
 
