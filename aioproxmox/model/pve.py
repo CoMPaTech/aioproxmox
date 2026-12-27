@@ -107,12 +107,14 @@ class AptArchType(StrEnum):
 
 
 class QmpStatus(StrEnum):
-    """QMP engine status of QEMU.
+    """QMP run state of a QEMU VM (`qmpstatus`).
 
-    QEMU's own run states, plus `stopped` and `frozen` from Proxmox. A VM
-    can be in any of them - `io-error` when its storage fails, `inmigrate`
-    while it moves - so a state not listed here falls back to `UNKNOWN`
-    instead of failing the whole status read.
+    QEMU's own run states from `query-status` - `io-error` when its storage
+    fails, `inmigrate` while it moves - plus `stopped`, which Proxmox
+    reports for a VM without a QEMU process. `FROZEN` predates this list
+    and isn't a value Proxmox sends; it stays for compatibility. A state not
+    listed here - QEMU may add more - falls back to `UNKNOWN` instead of
+    failing the whole status read.
     """
 
     RUNNING = "running"

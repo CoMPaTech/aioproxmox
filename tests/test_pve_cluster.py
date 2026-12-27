@@ -367,22 +367,36 @@ def _qemu_status(qmpstatus: str) -> dict[str, object]:
     }
 
 
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("io-error", QmpStatus.IO_ERROR),
-        ("inmigrate", QmpStatus.INMIGRATE),
-        ("guest-panicked", QmpStatus.GUEST_PANICKED),
-        ("suspended", QmpStatus.SUSPENDED),
-    ],
+# QEMU's RunState (qapi/run-state.json), spelled as QEMU sends it
+QEMU_RUN_STATES = (
+    "debug",
+    "inmigrate",
+    "internal-error",
+    "io-error",
+    "paused",
+    "postmigrate",
+    "prelaunch",
+    "finish-migrate",
+    "restore-vm",
+    "running",
+    "save-vm",
+    "shutdown",
+    "suspended",
+    "watchdog",
+    "guest-panicked",
+    "colo",
 )
+
+
+@pytest.mark.parametrize("raw", [*QEMU_RUN_STATES, "stopped"])
 def test_qemu_status_reads_every_qemu_run_state(
-    raw: str, expected: QmpStatus, caplog: pytest.LogCaptureFixture
+    raw: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A VM in any of QEMU's run states parses, without a warning."""
+    """A VM in any of QEMU's run states, or Proxmox's `stopped`, parses without a warning."""
     status = QemuStatus.from_dict(_qemu_status(raw))
 
-    assert status.qmpstatus is expected
+    assert status.qmpstatus is not QmpStatus.UNKNOWN
+    assert status.qmpstatus == raw
     assert "Unknown QEMU QMP status" not in caplog.text
 
 
