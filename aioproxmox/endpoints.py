@@ -200,8 +200,8 @@ class QemuStatusEndpoint:
                 "VMID %d not found in internal cache. Executing single fallback cluster fetch.",
                 self.vmid,
             )
-            # A failed fetch is raised as it is: an expired login or a host
-            # that went away is not a guest that doesn't exist.
+            # A failed fetch is raised as it is: refused credentials or a host
+            # that went away are not a guest that doesn't exist.
             await self.client.cluster.resources()
             node = pve_find_node_in_cache(self.client.cluster_resources, self.vmid)
 
@@ -292,8 +292,8 @@ class LXCStatusEndpoint:
                 "VMID %d not found in internal cache. Executing single fallback cluster fetch.",
                 self.vmid,
             )
-            # A failed fetch is raised as it is: an expired login or a host
-            # that went away is not a guest that doesn't exist.
+            # A failed fetch is raised as it is: refused credentials or a host
+            # that went away are not a guest that doesn't exist.
             await self.client.cluster.resources()
             node = pve_find_node_in_cache(self.client.cluster_resources, self.vmid)
 

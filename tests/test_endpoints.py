@@ -383,7 +383,7 @@ async def test_current_keeps_the_error_of_the_fallback_fetch(
 ):
     """A failed fetch of the resource map is raised as it is, not as not found.
 
-    The caller acts on the type: a login that expired needs reauth, a host
+    The caller acts on the type: refused credentials need reauth, a host
     that went away is retried. Neither means the guest is gone.
     """
     client = MagicMock()
