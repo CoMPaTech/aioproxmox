@@ -505,7 +505,8 @@ class ClusterStatusNode(ProxmoxVEDataClass):
 
     id: str
     name: str
-    # The address the node joined the cluster on (corosync's)
+    # IP of the resolved node name; in a cluster, the corosync address
+    # (docs/failover.md)
     ip: str | None = None
     # Subscription level; empty without a subscription
     level: str | None = None
@@ -545,9 +546,9 @@ class ClusterStatus:
                     case _:
                         _log_unknown("Skipping unknown cluster/status type: %r", kind)
             except Exception:
-                _LOGGER.exception(
-                    "Failed to parse cluster/status entry %r", entry.get("id")
-                )
+                # Once per entry, not on every poll
+                _log_unknown("Failed to parse cluster/status entry %r", entry.get("id"))
+                _LOGGER.debug("Unparsable cluster/status entry", exc_info=True)
         return status
 
 

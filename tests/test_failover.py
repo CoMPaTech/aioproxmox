@@ -195,7 +195,8 @@ async def test_learn_hosts_from_cluster_status():
                 "type": "node",
                 "id": "node/pve1",
                 "name": "pve1",
-                "ip": "192.0.2.1",
+                # Not the configured host, so only the local flag keeps it out
+                "ip": "192.0.2.9",
                 "local": 1,
             },
             {
@@ -287,6 +288,20 @@ async def test_cluster_status_models_the_cluster_and_its_nodes():
     assert pve1.online is True
     assert pve2.local is False
     assert pve2.online is False
+
+
+def test_cluster_status_node_reads_its_cluster_id():
+    """A standalone node may report its own `cluster-id` on its node entry."""
+    node = ClusterStatusNode.from_dict(
+        {
+            "type": "node",
+            "id": "node/pve-01",
+            "name": "pve-01",
+            "cluster-id": "0123abcd",
+        }
+    )
+
+    assert node.cluster_id == "0123abcd"
 
 
 @pytest.mark.asyncio
