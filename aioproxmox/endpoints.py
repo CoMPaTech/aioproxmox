@@ -391,7 +391,7 @@ class AccessEndpoint:
         ACL the whole-tree response cannot show; the result is not cached and
         only answers for that exact path.
 
-        `timeout` limits the read, as `request()` takes it. When
+        `timeout` limits each attempt, as `request()` takes it. When
         two whole-tree reads overlap, the one that started last is kept,
         whichever finishes first.
         """
@@ -410,8 +410,10 @@ class AccessEndpoint:
             # A read that started later finished first; keep its answer.
             return cast(PVEPermissions, self.client.permissions)
         self.client.permissions = PVEPermissions.from_api_response(raw)
-        # From here on the client reads them again once they are old.
-        self.client.permissions_read_at = started
+        # From here on the client reads them again once they are old: counted
+        # from when this read finished, so a slow one isn't stale on arrival.
+        # Which read wins is still decided by when it started.
+        self.client.permissions_read_at = time.monotonic()
         self.client.permissions_taken_at = started
 
         return cast(PVEPermissions, self.client.permissions)

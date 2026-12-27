@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -354,3 +355,59 @@ async def test_an_older_read_that_finishes_last_is_not_kept():
 
     assert pve.permissions is newer
     assert pve.permissions.has_vm_permission(101, "VM.PowerMgmt") is False
+
+
+@pytest.mark.asyncio
+async def test_the_refresh_as_a_whole_keeps_to_the_request_timeout():
+    """A refresh read that runs past the request's timeout is cut off, and the request still runs."""
+    pve, session = _client(permissions_max_age=60, timeout=0.05)
+    paths: list[str] = []
+
+    def request(method: str, url: str, **_: Any) -> AsyncMock:
+        path = url.split("/api2/json/", 1)[1]
+        paths.append(path)
+        first = len(paths) == 1
+
+        async def enter(*_: Any) -> AsyncMock:
+            if path == "access/permissions" and not first:
+                # Longer than the request may take, whatever one attempt allows
+                await asyncio.sleep(1)
+            return _response(200, GRANTED if first else [])
+
+        context = AsyncMock()
+        context.__aenter__.side_effect = enter
+        return context
+
+    session.request.side_effect = request
+    before = await pve.access.permissions()
+    _age(pve, 61)
+
+    started = time.monotonic()
+    await pve.request("GET", "nodes")
+
+    assert time.monotonic() - started < 0.5
+    assert pve.permissions is before
+
+    # Not read again before another `permissions_max_age`
+    await pve.request("GET", "nodes")
+    assert paths == ["access/permissions", "access/permissions", "nodes", "nodes"]
+
+
+@pytest.mark.asyncio
+async def test_permissions_count_as_read_when_the_read_finishes(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A slow read doesn't leave permissions that are stale on arrival."""
+    pve, session = _client(permissions_max_age=60)
+    _answer(session, [_response(200, GRANTED)])
+    clock = iter([100.0, 190.0])
+    # Only the endpoint's clock; the event loop keeps its own
+    monkeypatch.setattr(
+        "aioproxmox.endpoints.time", SimpleNamespace(monotonic=lambda: next(clock))
+    )
+
+    await pve.access.permissions()
+
+    # Read from 100 to 190: fresh until 250, ordered by when it started
+    assert pve.permissions_read_at == 190.0
+    assert pve.permissions_taken_at == 100.0

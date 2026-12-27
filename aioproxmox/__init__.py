@@ -384,7 +384,7 @@ class ProxmoxVE:
         self.timeout = timeout
         self.permissions = PVEPermissions()
         self.permissions_max_age = permissions_max_age
-        # When the whole-tree permissions were last read; None until a caller
+        # When the last whole-tree read finished, or a refresh failed; None until a caller
         # reads them, and only then does the client keep them current.
         self.permissions_read_at: float | None = None
         # When the read behind `permissions` started: an older read that
@@ -630,20 +630,23 @@ class ProxmoxVE:
     async def _refresh_stale_permissions(self, timeout: float | None) -> None:
         """Read the permissions again once they are older than allowed.
 
-        `timeout` is the request's own: neither the read nor the wait for
-        another request that is reading them takes longer. A wait that runs
-        out leaves the permissions as they are for this request.
+        `timeout` is the request's own: neither the read - with its retry on
+        another node, if it moves - nor the wait for another request that is
+        reading them takes longer. A wait that runs out leaves the
+        permissions as they are for this request.
 
         A login that is refused or a host that is gone is raised: the
         request that triggered this would run into it as well. A read that
-        times out - the host is slow, not gone, or the probe would have
-        moved the client - or any other error keeps the permissions there
-        were, and the next try waits another `permissions_max_age`.
+        times out, or runs past `timeout` while moving to another node,
+        keeps the permissions there were, as does any other error: the
+        request that follows meets a host that is gone on its own, and the
+        next try waits another `permissions_max_age`.
         """
         if not self._permissions_stale():
             return
+        limit = timeout or self.timeout or None
         try:
-            async with asyncio.timeout(timeout or self.timeout or None):
+            async with asyncio.timeout(limit):
                 await self._permissions_lock.acquire()
         except TimeoutError:
             _LOGGER.debug("Permissions are being read already; not waiting longer")
@@ -652,12 +655,15 @@ class ProxmoxVE:
             # Asked again: a request that held the lock may have read them.
             if not self._permissions_stale():
                 return
-            await self.access.permissions(timeout=timeout)
-        except ProxmoxTimeoutError as err:
+            # `timeout` bounds one attempt; a move to another node and the
+            # retry there would add to it, so bound the read as a whole.
+            async with asyncio.timeout(limit):
+                await self.access.permissions(timeout=timeout)
+        except (ProxmoxTimeoutError, TimeoutError) as err:
             # Before the connection errors it belongs to: raising it failed
             # every request until a read finished in time, and the request
             # itself may well get its answer.
-            _LOGGER.debug("Reading the permissions again timed out: %s", err)
+            _LOGGER.debug("Reading the permissions again timed out: %r", err)
             self.permissions_read_at = time.monotonic()
         except ProxmoxAuthError, ProxmoxConnectionError:
             raise
