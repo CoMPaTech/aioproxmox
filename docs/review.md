@@ -74,7 +74,7 @@ The rules these protect are in `AGENTS.md` and `docs/failover.md`: one move and 
 
 ### Changelog and release
 
-- A user-visible change has a `CHANGELOG.md` entry with the pull request number, under the version in `pyproject.toml`.
+- A user-visible change has a `CHANGELOG.md` entry under `## [Unreleased]`, ending with the pull request number. Only the release PR changes the version in `pyproject.toml`.
 - A change to models, exceptions or the client's signature says in the pull request what Home Assistant has to change.
 
 ### Workflows

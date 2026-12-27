@@ -96,6 +96,6 @@ With Claude Code, hand the review to the `reviewer` agent (`.claude/agents/revie
 
 ## Changes and releases
 
-- Every user-visible change gets a `CHANGELOG.md` entry (Keep a Changelog) under the version being prepared, with the PR number. That version goes in `pyproject.toml`.
+- Every user-visible change gets a `CHANGELOG.md` entry (Keep a Changelog) under `## [Unreleased]`, ending with the PR number, e.g. `(#94)`. Don't bump `pyproject.toml` in a feature or fix PR: `release.yml` publishes as soon as `main` has a version PyPI doesn't. The release PR renames `[Unreleased]` to the version and sets it in `pyproject.toml`.
 - Model changes: keep existing fields and types backwards compatible where possible (add optional fields). Note in the PR what HA needs to change.
 - Write GitHub handles in backticks in commit messages and PR descriptions, so nobody gets pinged by accident.
