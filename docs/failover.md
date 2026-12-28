@@ -12,12 +12,16 @@ address every node joined the cluster on, the node that answered left out.
 It returns the hosts it now knows besides the configured one, for a caller
 to store. A caller that reads `cluster.status()` itself - for
 `status.local`, the node that answered - passes that answer in, and the
-hosts are learned from it without a second read. `learn_hosts()` takes addresses from anywhere else: what a
-consumer stored from an earlier session, so it has somewhere to go when
-the configured host is the one that is down at the start, or one the user
-typed. The next successful `learn_hosts_from_cluster()` replaces those as
-well, so an address the cluster doesn't name has to be added again after
-it. The configured host stays first in the list, whatever is added.
+hosts are learned from it without a second read. It is passed straight on,
+with nothing awaited in between: the node it leaves out is the one that
+answered then, and after a move in the meantime that node is missing from
+the list until the next learn. `learn_hosts()` takes addresses from
+anywhere else: what a consumer stored from an earlier session, so it has
+somewhere to go when the configured host is the one that is down at the
+start, or one the user typed. The next successful
+`learn_hosts_from_cluster()` replaces those as well, so an address the
+cluster doesn't name has to be added again after it. The configured host
+stays first in the list, whatever is added.
 
 Addresses are kept the way the configured host is — without a port, an IPv6
 address in brackets — so one host spelled two ways is one entry. A name and

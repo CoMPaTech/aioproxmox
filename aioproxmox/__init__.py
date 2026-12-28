@@ -536,6 +536,9 @@ class ProxmoxVE:
         Pass `status` when you have just read `cluster.status()` yourself,
         say for `status.local`, the node that answered: the hosts are then
         learned from that answer, without reading `cluster/status` again.
+        Pass it straight on, with nothing awaited in between: the node it
+        leaves out is the one that answered then, and if the client moved
+        hosts since, that node drops from the list until the next learn.
 
         The nodes `cluster/status` names, other than the one that answered,
         replace the hosts learned before, as `learn_hosts(replace=True)`

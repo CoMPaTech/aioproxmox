@@ -12,6 +12,7 @@ from typing import Any
 import aiohttp
 
 import aioproxmox
+from aioproxmox.exceptions import ProxmoxError
 from aioproxmox.privileges import privileges_for
 
 _LOGGER = logging.getLogger(__name__)
@@ -37,6 +38,23 @@ async def read_configs(
 async def _latest_rrd(node: Any) -> Any:
     """Read the hour of rrddata and keep only its newest row for the log."""
     return (await node.rrddata()).latest
+
+
+async def learn_hosts(pve: aioproxmox.ProxmoxVE) -> None:
+    """Read cluster/status once for both the local node and the hosts (0.3.1).
+
+    A failed read is logged and the run goes on, as learn_hosts_from_cluster()
+    does when it reads cluster/status itself.
+    """
+    try:
+        status = await pve.cluster.status()
+    except ProxmoxError as err:
+        _LOGGER.warning("Could not read cluster/status: %s", err)
+        return
+    await pve.learn_hosts_from_cluster(status)
+    _LOGGER.warning(
+        "Answered by %s", status.local.name if status.local else "no local node"
+    )
 
 
 async def main() -> None:
@@ -113,15 +131,9 @@ async def main() -> None:
         started_vm: int | None = None
         started_lxc: int | None = None
 
-        # One read for both the local node and the hosts (0.3.1).
-        status = await pve.cluster.status()
-        await pve.learn_hosts_from_cluster(status)
+        await learn_hosts(pve)
         call_time("Learn hosts")
-        _LOGGER.warning(
-            "Answered by %s; hosts known for failover: %s",
-            status.local.name if status.local else "no local node",
-            ", ".join(pve.hosts),
-        )
+        _LOGGER.warning("Hosts known for failover: %s", ", ".join(pve.hosts))
         # The failover probe (access/ticket, without credentials) must
         # accept every node that is up. Asked directly rather than through
         # failover(): that returns False both when the current host answers
