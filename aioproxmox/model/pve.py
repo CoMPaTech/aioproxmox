@@ -515,9 +515,11 @@ class NodeStorageResources(ProxmoxVEDataClass):
 class DiskType(StrEnum):
     """What kind of disk `disks/list` reports (`type`).
 
-    Proxmox sets it from the kernel: `nvme`, `usb`, and otherwise `ssd` or
-    `hdd` by whether the disk rotates; `unknown` when it can't tell. A
-    value not listed here falls back to `UNKNOWN` and is logged once.
+    Proxmox sets it from the kernel: a disk that doesn't rotate is `ssd`,
+    or `nvme` for an NVMe namespace; one that rotates is `hdd` when its
+    speed is known, and otherwise `usb` on USB and `unknown` elsewhere. So
+    a USB SSD is `ssd`. A value not listed here falls back to `UNKNOWN` and
+    is logged once.
     """
 
     HDD = "hdd"
@@ -533,7 +535,7 @@ class DiskType(StrEnum):
 
 
 def _disk_number(value: Any) -> int | None:
-    """Read a number Proxmox sends as an int, a string or `N/A`."""
+    """Read a whole number Proxmox sends as an int or a string."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -541,6 +543,34 @@ def _disk_number(value: Any) -> int | None:
     if isinstance(value, str) and value.strip().isdecimal():
         return int(value)
     return None
+
+
+def _disk_wearout(value: Any) -> float | None:
+    """Read wearout: a number, `N/A` when there is none.
+
+    For NVMe and SAS Proxmox sends `100 - <Percentage Used>`, which it
+    reads with decimals, so it can be a float, and below 0 for a disk past
+    its rated life.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        return value
+    return _disk_number(value)
+
+
+def _disk_rpm(value: Any) -> int | None:
+    """Read rpm; Proxmox sends -1 when it doesn't know the speed."""
+    rpm = _disk_number(value)
+    return None if rpm is None or rpm < 0 else rpm
+
+
+# What smartctl says for a disk whose SMART check passed: ATA and NVMe
+# print PASSED, SAS prints OK
+_DISK_HEALTHY = frozenset({"PASSED", "OK"})
+# What Proxmox says when it has no verdict: it couldn't read SMART, or
+# SMART is off on the disk
+_DISK_HEALTH_UNREAD = frozenset({"UNKNOWN", "SMART Disabled"})
 
 
 def _disk_text(value: Any) -> str | None:
@@ -558,8 +588,9 @@ class NodeDisk:
     `wearout`, `rpm` and `by_id_link`, but PVE 9 sends them.
 
     Two disks can share `wwn` and `by_id_link`: cheap SSDs of one model
-    report the same WWN, and the by-id link can be built from it. `serial` is
-    what tells such disks apart, and `devpath` can change at a reboot.
+    report the same WWN, and the by-id link can be built from it. `serial`,
+    when there is one, tells such disks apart; `devpath` can change at a
+    reboot.
     """
 
     # Such as /dev/sda or /dev/nvme0n1
@@ -567,12 +598,15 @@ class NodeDisk:
     type: DiskType = DiskType.UNKNOWN
     # Bytes
     size: int = 0
-    # SMART's verdict, as smartctl spells it: PASSED, OK (SAS), FAILED,
-    # UNKNOWN; None when Proxmox gives none
+    # SMART's verdict as smartctl prints it: PASSED (ATA, NVMe) or OK (SAS)
+    # when the check passed, its own text otherwise (FAILED! for ATA, a
+    # reason for SAS). Proxmox sends UNKNOWN when it couldn't read SMART
+    # and `SMART Disabled` when SMART is off. See `healthy`
     health: str | None = None
-    # Percent of the rated life left (100 is new), from SMART. None where
-    # SMART reports none, such as `N/A` for a hard disk
-    wearout: int | None = None
+    # Percent of the rated life left (100 is new), from SMART; can be a
+    # float, and below 0 past the rated life. None where SMART reports
+    # none, such as `N/A` for a hard disk
+    wearout: float | None = None
     model: str | None = None
     serial: str | None = None
     # Space-padded or `unknown` as sent; trimmed here
@@ -584,10 +618,22 @@ class NodeDisk:
     # What Proxmox found on it, free text: ext4, LVM, BIOS boot, ZFS, ...
     # None when it is unused
     used: str | None = None
-    # Rotations per minute; 0 for a disk that doesn't spin. Proxmox sends
-    # it as a string for some hard disks
+    # Rotations per minute; 0 for a disk that doesn't spin, None when the
+    # speed isn't known (Proxmox sends -1). Proxmox sends it as a string for
+    # some hard disks
     rpm: int | None = None
     gpt: bool = False
+
+    @property
+    def healthy(self) -> bool | None:
+        """Whether the disk passed its SMART check.
+
+        True for PASSED or OK, False for any other verdict, and None when
+        there is none (UNKNOWN, `SMART Disabled` or no health at all).
+        """
+        if self.health is None or self.health in _DISK_HEALTH_UNREAD:
+            return None
+        return self.health in _DISK_HEALTHY
 
     @classmethod
     def from_api(cls, raw: dict[str, Any]) -> Self:
@@ -600,7 +646,7 @@ class NodeDisk:
             type=DiskType(raw["type"]) if raw.get("type") else DiskType.UNKNOWN,
             size=_disk_number(raw.get("size")) or 0,
             health=_disk_text(raw.get("health")),
-            wearout=_disk_number(raw.get("wearout")),
+            wearout=_disk_wearout(raw.get("wearout")),
             model=_disk_text(raw.get("model")),
             serial=_disk_text(raw.get("serial")),
             vendor=_disk_text(raw.get("vendor")),
@@ -608,7 +654,7 @@ class NodeDisk:
             by_id_link=_disk_text(raw.get("by_id_link")),
             transport=_disk_text(raw.get("transport")),
             used=_disk_text(raw.get("used")),
-            rpm=_disk_number(raw.get("rpm")),
+            rpm=_disk_rpm(raw.get("rpm")),
             gpt=bool(raw.get("gpt")),
         )
 

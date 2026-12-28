@@ -27,7 +27,7 @@ async def test_real_answer(
     with caplog.at_level(logging.WARNING):
         result = await NodeEndpoint(client, "pvex").disks()
 
-    client.request.assert_called_once_with("GET", "nodes/pvex/disks/list")
+    client.request.assert_called_once_with("GET", "nodes/pvex/disks/list", timeout=None)
     assert not caplog.records
     nvme, ssd, hdd, ssd2 = result.disks
     assert nvme == NodeDisk(
@@ -53,6 +53,7 @@ async def test_real_answer(
     assert hdd.gpt is False
     assert nvme.gpt is True
     assert hdd.used == "LVM"
+    assert [disk.healthy for disk in result.disks] == [True] * 4
     # Two SSDs of one model share WWN and by-id link; the serial tells them apart
     assert (ssd.wwn, ssd.by_id_link) == (ssd2.wwn, ssd2.by_id_link)
     assert ssd.serial != ssd2.serial
@@ -67,27 +68,63 @@ async def test_answer_that_is_not_a_list(answer: Any):
 
 
 @pytest.mark.parametrize(
-    ("value", "expected"),
+    ("value", "wearout", "rpm"),
     [
-        (95, 95),
-        ("95", 95),
-        (" 5400 ", 5400),
-        (0, 0),
-        ("N/A", None),
+        (95, 95, 95),
+        ("95", 95, 95),
+        (" 5400 ", 5400, 5400),
+        (0, 0, 0),
+        ("N/A", None, None),
         # isdigit() is true for it, but int() can't read it
-        ("²", None),
-        ("", None),
-        (None, None),
-        (True, None),
-        (99.5, None),
+        ("²", None, None),
+        ("", None, None),
+        (None, None, None),
+        (True, None, None),
+        # NVMe/SAS wearout is 100 - Percentage Used, read with decimals
+        (97.5, 97.5, None),
+        # Past its rated life; for rpm, -1 is Proxmox's "speed unknown"
+        (-1, -1, None),
+        ("-1", None, None),
     ],
 )
-def test_numbers_as_proxmox_sends_them(value: Any, expected: int | None):
+def test_numbers_as_proxmox_sends_them(
+    value: Any, wearout: float | None, rpm: int | None
+):
     """Wearout and rpm come as a number, a string or N/A."""
     disk = NodeDisk.from_api({"devpath": "/dev/sda", "wearout": value, "rpm": value})
 
-    assert disk.wearout == expected
-    assert disk.rpm == expected
+    assert disk.wearout == wearout
+    assert disk.rpm == rpm
+
+
+@pytest.mark.parametrize(
+    ("health", "healthy"),
+    [
+        ("PASSED", True),
+        ("OK", True),
+        ("FAILED!", False),
+        ("FIRMWARE IMPENDING FAILURE TOO MANY BLOCK REASSIGNS", False),
+        ("UNKNOWN", None),
+        ("SMART Disabled", None),
+        (None, None),
+        ("", None),
+    ],
+)
+def test_healthy_reads_the_smart_verdict(health: str | None, healthy: bool | None):
+    """PASSED or OK is healthy, no verdict is None, anything else is not."""
+    disk = NodeDisk.from_api({"devpath": "/dev/sda", "health": health})
+
+    assert disk.healthy is healthy
+
+
+@pytest.mark.asyncio
+async def test_timeout_is_passed_on():
+    """A slow SMART read can get its own timeout, for this call only."""
+    client = _client([])
+
+    await NodeEndpoint(client, "pvex").disks(timeout=30)
+
+    client.request.assert_called_once_with("GET", "nodes/pvex/disks/list", timeout=30)
 
 
 def test_minimal_entry_gets_defaults():

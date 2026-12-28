@@ -518,15 +518,21 @@ class NodeEndpoint:
         raw = await self.client.request("GET", f"nodes/{self.node}/storage")
         return NodeStorageResources(storages=NodeStorageResource.list_from_api(raw))
 
-    async def disks(self) -> NodeDisks:
+    async def disks(self, timeout: float | None = None) -> NodeDisks:
         """Fetch the node's disks with their SMART health and wearout.
 
-        Partitions are left out. Proxmox asks every disk for its SMART
-        data on each call, which makes it slower than most reads (0.1 to
-        0.25 s more for four disks on a test node), so poll it on a slow
-        cadence. Needs `Sys.Audit` on the node.
+        Partitions are left out. Needs `Sys.Audit` on the node.
+
+        Poll it on a slow cadence: Proxmox runs smartctl on every disk, one
+        after the other, on each call. That wakes a hard disk that has spun
+        down, and makes the call slower than most reads (0.1 to 0.25 s more
+        for four healthy disks on a test node). Proxmox gives each disk up to
+        10 seconds, so a disk that is failing can take longer than the
+        client's timeout; `timeout` overrides it for this call only.
         """
-        raw = await self.client.request("GET", f"nodes/{self.node}/disks/list")
+        raw = await self.client.request(
+            "GET", f"nodes/{self.node}/disks/list", timeout=timeout
+        )
         if not isinstance(raw, list):
             raise ProxmoxError(f"Expected list response from disks, got {type(raw)}")
         return NodeDisks.from_api(raw, self.node)
