@@ -665,6 +665,15 @@ def _option_string(raw: str) -> dict[str, str]:
     return options
 
 
+def _device_mac(mac: str) -> bool:
+    """Return whether an address can name one device on the network.
+
+    The all-zero address names none, and a multicast address (bit 0 of
+    the first byte set, broadcast included) names a group.
+    """
+    return mac != "00:00:00:00:00:00" and not int(mac[:2], 16) & 1
+
+
 def _mac(value: str | None, vmid: int, key: str) -> str | None:
     """Return the address in lower case, or None when it is not one."""
     if not value:
@@ -730,9 +739,24 @@ class QemuConfig:
     networks: list[QemuNetwork] = field(default_factory=list)
 
     @property
-    def macs(self) -> list[str]:
-        """The addresses of the NICs, each once, in netN order."""
+    def all_macs(self) -> list[str]:
+        """The addresses of the NICs, each once, in netN order.
+
+        Every address that could be read, including the all-zero,
+        broadcast and multicast ones that `macs` leaves out.
+        """
         return list(dict.fromkeys(net.macaddr for net in self.networks if net.macaddr))
+
+    @property
+    def macs(self) -> list[str]:
+        """The addresses that name this guest on the network, as all_macs.
+
+        Leaves out `00:00:00:00:00:00` and multicast addresses (bit 0 of
+        the first byte set, so `ff:ff:ff:ff:ff:ff` too), which can't
+        identify one device. Use this to link the guest to a device that a
+        router or scanner sees.
+        """
+        return [mac for mac in self.all_macs if _device_mac(mac)]
 
     @classmethod
     def from_api(cls, raw: Any, vmid: int) -> Self:
@@ -776,9 +800,24 @@ class LXCConfig:
     networks: list[LXCNetwork] = field(default_factory=list)
 
     @property
-    def macs(self) -> list[str]:
-        """The addresses of the interfaces, each once, in netN order."""
+    def all_macs(self) -> list[str]:
+        """The addresses of the interfaces, each once, in netN order.
+
+        Every address that could be read, including the all-zero,
+        broadcast and multicast ones that `macs` leaves out.
+        """
         return list(dict.fromkeys(net.hwaddr for net in self.networks if net.hwaddr))
+
+    @property
+    def macs(self) -> list[str]:
+        """The addresses that name this guest on the network, as all_macs.
+
+        Leaves out `00:00:00:00:00:00` and multicast addresses (bit 0 of
+        the first byte set, so `ff:ff:ff:ff:ff:ff` too), which can't
+        identify one device. Use this to link the guest to a device that a
+        router or scanner sees.
+        """
+        return [mac for mac in self.all_macs if _device_mac(mac)]
 
     @classmethod
     def from_api(cls, raw: Any, vmid: int) -> Self:

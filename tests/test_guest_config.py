@@ -261,6 +261,33 @@ def test_the_same_address_twice_is_one_mac():
     assert config.macs == ["bc:24:11:00:00:01"]
 
 
+@pytest.mark.parametrize(
+    ("parse", "entry"),
+    [
+        (QemuConfig.from_api, "virtio={mac},bridge=vmbr0"),
+        (LXCConfig.from_api, "name=eth0,hwaddr={mac},bridge=vmbr0"),
+    ],
+)
+def test_macs_leaves_out_addresses_that_name_no_device(parse: Any, entry: str):
+    """All-zero, broadcast and multicast addresses are in all_macs only."""
+    addresses = [
+        "00:00:00:00:00:00",
+        "FF:FF:FF:FF:FF:FF",
+        "01:00:5E:00:00:FB",
+        "33:33:00:00:00:01",
+        "BC:24:11:00:00:01",
+        # Bit 1 (locally administered) set, bit 0 not: still one device
+        "02:00:00:00:00:01",
+    ]
+    raw = {f"net{index}": entry.format(mac=mac) for index, mac in enumerate(addresses)}
+
+    config = parse(raw, 101)
+
+    assert len(config.networks) == len(addresses)
+    assert config.all_macs == [mac.lower() for mac in addresses]
+    assert config.macs == ["bc:24:11:00:00:01", "02:00:00:00:00:01"]
+
+
 def test_networks_are_in_index_order():
     """net10 comes after net2, not between net1 and net2."""
     raw = {
@@ -281,6 +308,7 @@ def test_config_without_networks(parse: Any, raw: Any):
 
     assert not config.networks
     assert not config.macs
+    assert not config.all_macs
 
 
 def test_unknown_nic_model_is_logged_once(caplog: pytest.LogCaptureFixture):
