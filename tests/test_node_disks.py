@@ -1,6 +1,7 @@
 """Test reading a node's disks."""
 
 import logging
+import math
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -85,6 +86,10 @@ async def test_answer_that_is_not_a_list(answer: Any):
         # Past its rated life; for rpm, -1 is Proxmox's "speed unknown"
         (-1, -1, None),
         ("-1", None, None),
+        # Python's JSON reader accepts these; they are no reading
+        (math.nan, None, None),
+        (math.inf, None, None),
+        (-math.inf, None, None),
     ],
 )
 def test_numbers_as_proxmox_sends_them(

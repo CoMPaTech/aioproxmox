@@ -2,6 +2,7 @@
 
 import itertools
 import logging
+import math
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -112,3 +113,13 @@ def test_rows_are_sorted_and_unreadable_ones_logged_once(
     assert len(caplog.records) == 2
     assert "not an object" in caplog.records[0].getMessage()
     assert "without a time" in caplog.records[1].getMessage()
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+def test_non_finite_values_are_none(value: float):
+    """NaN and infinity, which Python's JSON reader accepts, read as missing."""
+    row = NodeRRDRow.from_api({"time": 60, "netin": value, "netout": 0})
+
+    assert row.netin is None
+    # A real zero stays a zero
+    assert row.netout == 0.0

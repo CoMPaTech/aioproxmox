@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
 import logging
+import math
 import re
 from typing import Annotated, Any, Self
 
@@ -554,8 +555,11 @@ def _disk_wearout(value: Any) -> float | None:
     """
     if isinstance(value, bool):
         return None
-    if isinstance(value, int | float):
+    if isinstance(value, int):
         return value
+    if isinstance(value, float):
+        # NaN or infinity, which Python's JSON reader accepts, is no reading
+        return value if math.isfinite(value) else None
     return _disk_number(value)
 
 
@@ -705,10 +709,15 @@ class RRDConsolidation(StrEnum):
 
 
 def _rrd_number(value: Any) -> float | None:
-    """Read a value Proxmox sends as an int in one row and a float in the next."""
+    """Read a value Proxmox sends as an int in one row and a float in the next.
+
+    NaN and infinity become None like a missing value: Python's JSON
+    reader accepts them, and they are no reading to show.
+    """
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    return float(value)
+    number = float(value)
+    return number if math.isfinite(number) else None
 
 
 @dataclass(slots=True)
