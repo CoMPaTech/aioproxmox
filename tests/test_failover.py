@@ -286,6 +286,38 @@ async def test_an_answer_naming_no_node_keeps_the_hosts(answer: AsyncMock):
     assert pve.hosts == ("192.0.2.1", "192.0.2.2")
 
 
+@pytest.mark.asyncio
+async def test_learning_from_a_status_already_read_sends_no_request():
+    """A caller that read cluster/status for its local node passes it in."""
+    pve, session = _client_with_session()
+    pve.learn_hosts(["192.0.2.7"])
+    status = ClusterStatus(
+        nodes=[
+            ClusterStatusNode(id="node/pve1", name="pve1", ip="192.0.2.1", local=True),
+            ClusterStatusNode(id="node/pve2", name="pve2", ip="192.0.2.2"),
+        ]
+    )
+
+    learned = await pve.learn_hosts_from_cluster(status)
+
+    session.request.assert_not_called()
+    assert learned == ["192.0.2.2"]
+    assert pve.hosts == ("192.0.2.1", "192.0.2.2")
+    assert status.local is not None
+    assert status.local.name == "pve1"
+
+
+@pytest.mark.asyncio
+async def test_a_status_naming_no_node_keeps_the_hosts():
+    """A passed answer without nodes leaves the list, as a read one does."""
+    pve, session = _client_with_session()
+    pve.learn_hosts(["192.0.2.2"])
+
+    assert await pve.learn_hosts_from_cluster(ClusterStatus()) is None
+    session.request.assert_not_called()
+    assert pve.hosts == ("192.0.2.1", "192.0.2.2")
+
+
 def _named_client(verify_ssl: bool | ssl.SSLContext) -> tuple[ProxmoxVE, AsyncMock]:
     session = AsyncMock(spec=aiohttp.ClientSession)
     pve = ProxmoxVE(
@@ -433,6 +465,7 @@ async def test_cluster_status_models_the_cluster_and_its_nodes():
     assert pve1.online is True
     assert pve2.local is False
     assert pve2.online is False
+    assert status.local is pve1
 
 
 def test_cluster_status_node_reads_its_cluster_id():
@@ -471,6 +504,7 @@ async def test_cluster_status_of_a_standalone_node(
             online=True,
         )
     ]
+    assert status.local is status.nodes[0]
 
 
 @pytest.mark.asyncio
@@ -506,6 +540,16 @@ async def test_cluster_status_that_is_not_a_list_is_empty():
     status = await ClusterEndpoint(mock_client).status()
 
     assert status == ClusterStatus()
+
+
+def test_cluster_status_without_a_local_node():
+    """No entry flagged local: `local` is None, not the first node."""
+    status = ClusterStatus(
+        nodes=[ClusterStatusNode(id="node/pve2", name="pve2", local=False)]
+    )
+
+    assert status.local is None
+    assert ClusterStatus().local is None
 
 
 @pytest.mark.asyncio
