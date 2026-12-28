@@ -623,6 +623,34 @@ _QEMU_NET_OPTIONS = frozenset(
 )
 
 
+def _newer_nic_model(
+    options: dict[str, str], address: str | None
+) -> tuple[str | None, str | None]:
+    """Find a NIC model added after QEMU_NIC_MODELS, and the address it carries.
+
+    Proxmox writes a model as `<model>=<address>`, or on its own when no
+    address is set; a part without a value can only be the model, its
+    default key. Failing both, the first other part is taken, so an
+    address that can't be read is still reported instead of the NIC
+    losing its model too.
+    """
+    unknown = [
+        (option, value)
+        for option, value in options.items()
+        if option not in _QEMU_NET_OPTIONS
+    ]
+    for option, value in unknown:
+        if _MAC.fullmatch(value.lower()):
+            return option, value
+    for option, value in unknown:
+        if not value:
+            return option, address
+    if unknown:
+        option, value = unknown[0]
+        return option, address or value
+    return None, address
+
+
 def _option_string(raw: str) -> dict[str, str]:
     """Split a Proxmox `key=value,key=value` property string.
 
@@ -724,27 +752,7 @@ class QemuConfig:
                     break
             else:
                 if not model:
-                    # A model added after this release: the key carrying an
-                    # address, as for the known ones
-                    model, address = next(
-                        (
-                            (option, value)
-                            for option, value in options.items()
-                            if option not in _QEMU_NET_OPTIONS
-                            and _MAC.fullmatch(value.lower())
-                        ),
-                        (None, address),
-                    )
-                    # Or spelled on its own: a part without a value can
-                    # only be the default key, the model
-                    model = model or next(
-                        (
-                            option
-                            for option, value in options.items()
-                            if not value and option not in _QEMU_NET_OPTIONS
-                        ),
-                        None,
-                    )
+                    model, address = _newer_nic_model(options, address)
             if model and model not in QEMU_NIC_MODELS:
                 _log_unknown("Unknown QEMU NIC model encountered: %r", model)
             networks.append(

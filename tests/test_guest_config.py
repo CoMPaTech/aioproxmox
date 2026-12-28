@@ -129,6 +129,16 @@ async def test_config_answer_that_is_not_a_map(kind: str, answer: Any):
             id="unknown_model_long_form",
         ),
         pytest.param(
+            "bridge=vmbr0,fancy9000=BC:24:11",
+            QemuNetwork(key="net0", model="fancy9000", bridge="vmbr0"),
+            id="unknown_model_unreadable_address",
+        ),
+        pytest.param(
+            "fancy9000,newer_option=5,bridge=vmbr0",
+            QemuNetwork(key="net0", model="fancy9000", bridge="vmbr0"),
+            id="unknown_model_alone_with_a_newer_option",
+        ),
+        pytest.param(
             "fancy9000,bridge=vmbr0",
             QemuNetwork(key="net0", model="fancy9000", bridge="vmbr0"),
             id="unknown_model_alone",
@@ -190,6 +200,12 @@ def test_container_interface_spellings(value: str, expected: LXCNetwork):
             "202 net1",
             id="qemu",
         ),
+        pytest.param(
+            QemuConfig.from_api,
+            {"net1": "fancy9000=BC:24:11,bridge=vmbr0"},
+            "202 net1",
+            id="qemu_unknown_model",
+        ),
     ],
 )
 def test_unreadable_address_is_logged_once(
@@ -202,8 +218,9 @@ def test_unreadable_address_is_logged_once(
 
     assert len(config.networks) == 1
     assert not config.macs
-    assert len(caplog.records) == 1
-    assert key in caplog.text
+    assert [record.getMessage() for record in caplog.records].count(
+        f"Skipping unreadable address of guest {key}"
+    ) == 1
 
 
 def test_entry_that_is_not_text_is_logged_per_guest(caplog: pytest.LogCaptureFixture):

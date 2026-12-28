@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `qemu(...).config()` and `lxc(...).config()` read a guest's network devices from its config, as a `QemuConfig` with one `QemuNetwork` per `netN` (`model`, `macaddr`, `bridge`) or an `LXCConfig` with one `LXCNetwork` per `netN` (`name`, `hwaddr`, `bridge`). Addresses are lower case, and `macs` lists each once. A NIC model newer than the library is kept as Proxmox spells it and logged once. It reads the values in effect, answers for stopped guests too, and needs `VM.Audit` (#102)
+- `qemu(...).config()` and `lxc(...).config()` read a guest's network devices from its config, as a `QemuConfig` with one `QemuNetwork` per `netN` (`model`, `macaddr`, `bridge`) or an `LXCConfig` with one `LXCNetwork` per `netN` (`name`, `hwaddr`, `bridge`). An entry that can't be read is left out and logged once. Addresses are lower case, and `macs` lists each once. A NIC model newer than the library is kept as Proxmox spells it and logged once. It reads the values in effect, answers for stopped guests too, and needs `VM.Audit` (#102)
 
 ### Changed
 
