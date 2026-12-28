@@ -16,6 +16,7 @@ from .model.pve import (
     NodeAptUpdate,
     NodeAptUpdateProperty,
     NodeDisks,
+    NodeRRDData,
     NodeStatus,
     NodeStorageResource,
     NodeStorageResources,
@@ -26,6 +27,8 @@ from .model.pve import (
     QemuConfig,
     QemuResource,
     QemuStatus,
+    RRDConsolidation,
+    RRDTimeframe,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -536,6 +539,26 @@ class NodeEndpoint:
         if not isinstance(raw, list):
             raise ProxmoxError(f"Expected list response from disks, got {type(raw)}")
         return NodeDisks.from_api(raw, self.node)
+
+    async def rrddata(
+        self,
+        timeframe: RRDTimeframe = RRDTimeframe.HOUR,
+        cf: RRDConsolidation | None = None,
+    ) -> NodeRRDData:
+        """Fetch the node's statistics over a time frame, a row per interval.
+
+        `cf` sums up each interval by its average (Proxmox's default) or
+        its peak. Needs `Sys.Audit` on the node.
+        """
+        params: dict[str, Any] = {"timeframe": str(timeframe)}
+        if cf is not None:
+            params["cf"] = str(cf)
+        raw = await self.client.request(
+            "GET", f"nodes/{self.node}/rrddata", params=params
+        )
+        if not isinstance(raw, list):
+            raise ProxmoxError(f"Expected list response from rrddata, got {type(raw)}")
+        return NodeRRDData.from_api(raw, self.node)
 
     async def version(self) -> NodeVersion:
         """Fetch PVE version for this physical node."""

@@ -686,6 +686,116 @@ class NodeDisks:
         return cls(disks=disks)
 
 
+class RRDTimeframe(StrEnum):
+    """How far back `rrddata` reaches (`timeframe`)."""
+
+    HOUR = "hour"
+    DAY = "day"
+    WEEK = "week"
+    MONTH = "month"
+    YEAR = "year"
+    DECADE = "decade"
+
+
+class RRDConsolidation(StrEnum):
+    """How `rrddata` sums up each row's interval (`cf`)."""
+
+    AVERAGE = "AVERAGE"
+    MAX = "MAX"
+
+
+def _rrd_number(value: Any) -> float | None:
+    """Read a value Proxmox sends as an int in one row and a float in the next."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value)
+
+
+@dataclass(slots=True)
+class NodeRRDRow:  # pylint: disable=too-many-instance-attributes
+    """One row of `nodes/{node}/rrddata`: the node over one interval.
+
+    Proxmox's API viewer documents no fields for this answer; these are
+    the ones PVE 9 sends, named as it does. A field Proxmox has no value
+    for in a row is missing from it, not zero: the row of the minute a
+    node started has no `netin` or `netout`. Such a field is None here.
+    """
+
+    # Unix time the interval starts
+    time: int
+    # Fraction of all CPUs, 0 to 1
+    cpu: float | None = None
+    maxcpu: float | None = None
+    # Fraction of time waiting for I/O, 0 to 1
+    iowait: float | None = None
+    loadavg: float | None = None
+    # Bytes
+    memused: float | None = None
+    memtotal: float | None = None
+    memavailable: float | None = None
+    arcsize: float | None = None
+    swapused: float | None = None
+    swaptotal: float | None = None
+    rootused: float | None = None
+    roottotal: float | None = None
+    # Bytes per second over the interval, all host interfaces; a rate, not
+    # a counter
+    netin: float | None = None
+    netout: float | None = None
+    # Pressure stall information: percent of time stalled, 10 s average
+    pressurecpusome: float | None = None
+    pressureiosome: float | None = None
+    pressureiofull: float | None = None
+    pressurememorysome: float | None = None
+    pressurememoryfull: float | None = None
+
+    @classmethod
+    def from_api(cls, raw: dict[str, Any]) -> Self:
+        """Read one row; a field missing or not a number becomes None."""
+        time = raw.get("time")
+        if isinstance(time, bool) or not isinstance(time, int):
+            raise TypeError("rrddata row without a time")
+        values = {
+            name: _rrd_number(raw.get(name))
+            for name in cls.__dataclass_fields__
+            if name != "time"
+        }
+        return cls(time=time, **values)
+
+
+@dataclass(slots=True)
+class NodeRRDData:
+    """`nodes/{node}/rrddata`: the node's statistics, oldest row first.
+
+    One row per minute for `hour` (60 rows) and, on PVE 9, for `day` too;
+    longer time frames have fewer rows per hour.
+    """
+
+    rows: list[NodeRRDRow] = field(default_factory=list)
+
+    @property
+    def latest(self) -> NodeRRDRow | None:
+        """The newest row, or None when there is none."""
+        return self.rows[-1] if self.rows else None
+
+    @classmethod
+    def from_api(cls, raw: Any, node: str) -> Self:
+        """Read every row, leaving out (and logging once) what can't be read."""
+        rows: list[NodeRRDRow] = []
+        for entry in raw if isinstance(raw, list) else []:
+            if not isinstance(entry, dict):
+                _log_unknown(
+                    "Skipping rrddata row of node %s that is not an object", node
+                )
+                continue
+            try:
+                rows.append(NodeRRDRow.from_api(entry))
+            except TypeError:
+                _log_unknown("Skipping rrddata row of node %s without a time", node)
+        rows.sort(key=lambda row: row.time)
+        return cls(rows=rows)
+
+
 @dataclass(slots=True)
 class ClusterStatusCluster(ProxmoxVEDataClass):
     """The `cluster` entry of `cluster/status`; a standalone node has none."""
