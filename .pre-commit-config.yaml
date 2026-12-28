@@ -4,7 +4,7 @@ default_language_version:
 repos:
   # Run manually in CI skipping the branch checks
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.8
     hooks:
       - id: ruff
         name: "Ruff check"
@@ -55,7 +55,7 @@ repos:
       - id: yamllint
         name: "YAML linting"
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1-1
+    rev: v0.12.0.1
     hooks:
       - id: shellcheck
         name: "Shell checking"
@@ -76,7 +76,7 @@ repos:
           - --keep-updates
         files: ^(aioproxmox|tests|script)/.+\.py$
   - repo: https://github.com/jackdewinter/pymarkdown
-    rev: v0.9.42
+    rev: v0.9.43
     hooks:
       - id: pymarkdown
         name: MarkDown Lint
