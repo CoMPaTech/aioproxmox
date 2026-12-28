@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Once a caller has read the permissions (`access.permissions()`), the client tries to read them again before the next request when they are older than `permissions_max_age` (default 15 minutes; `None` turns this off, 0 or less is refused). `pve.permissions` is then a new object, so a caller sees a change by comparing it with the one it had. Best effort: a read that fails or times out keeps the old permissions until the next try, and a client without a timeout gives it 30 seconds at most; a refused login or a host that is gone is raised (#95)
 - `access.permissions()` takes a `timeout`, and raises a `ProxmoxError` for an answer that isn't a map of paths instead of an `AttributeError` (#95)
 
+### Changed
+
+- `cluster.status()` returns a `ClusterStatus` model instead of a list of dicts: `cluster` holds the cluster entry (`None` on a standalone node) and `nodes` one `ClusterStatusNode` per node, with `local`, `online` and `quorate` as booleans. Entries of an unknown type, or that can't be read, are logged and left out (#92)
+
 ## [0.2.3] - 2026-12-17
 
 ### Added
