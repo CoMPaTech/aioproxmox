@@ -15,6 +15,7 @@ from .model.pve import (
     LXCStatus,
     NodeAptUpdate,
     NodeAptUpdateProperty,
+    NodeDisks,
     NodeStatus,
     NodeStorageResource,
     NodeStorageResources,
@@ -516,6 +517,16 @@ class NodeEndpoint:
         """Fetch high-level allocations and health for all storages on this node."""
         raw = await self.client.request("GET", f"nodes/{self.node}/storage")
         return NodeStorageResources(storages=NodeStorageResource.list_from_api(raw))
+
+    async def disks(self) -> NodeDisks:
+        """Fetch the node's disks with their SMART health and wearout.
+
+        Partitions are left out. Needs `Sys.Audit` on the node.
+        """
+        raw = await self.client.request("GET", f"nodes/{self.node}/disks/list")
+        if not isinstance(raw, list):
+            raise ProxmoxError(f"Expected list response from disks, got {type(raw)}")
+        return NodeDisks.from_api(raw, self.node)
 
     async def version(self) -> NodeVersion:
         """Fetch PVE version for this physical node."""

@@ -156,3 +156,9 @@ def mock_qemu_config() -> dict[str, Any]:
 def mock_lxc_config() -> dict[str, Any]:
     """Return a container config."""
     return mock_pve_fixture("single_924_lxc_config.json")
+
+
+@pytest.fixture
+def mock_node_disks() -> list[dict]:
+    """Return fixture disks of a node: NVMe, two SATA SSDs sharing a WWN, an HDD."""
+    return mock_pve_fixture("single_924_node_disks.json")

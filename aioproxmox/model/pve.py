@@ -512,6 +512,134 @@ class NodeStorageResources(ProxmoxVEDataClass):
     storages: list[NodeStorageResource]
 
 
+class DiskType(StrEnum):
+    """What kind of disk `disks/list` reports (`type`).
+
+    Proxmox sets it from the kernel: `nvme`, `usb`, and otherwise `ssd` or
+    `hdd` by whether the disk rotates; `unknown` when it can't tell. A
+    value not listed here falls back to `UNKNOWN` and is logged once.
+    """
+
+    HDD = "hdd"
+    SSD = "ssd"
+    NVME = "nvme"
+    USB = "usb"
+    UNKNOWN = "unknown"
+
+    @classmethod
+    def _missing_(cls, value: Any) -> DiskType:
+        _log_unknown("Unknown disk type encountered: %r", value)
+        return cls.UNKNOWN
+
+
+def _disk_number(value: Any) -> int | None:
+    """Read a number Proxmox sends as an int, a string or `N/A`."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value)
+    return None
+
+
+def _disk_text(value: Any) -> str | None:
+    """Read a text field, trimmed; None when it is empty or not text."""
+    if isinstance(value, str) and (text := value.strip()):
+        return text
+    return None
+
+
+@dataclass(slots=True)
+class NodeDisk:
+    """A disk of a node, as `nodes/{node}/disks/list` reports it.
+
+    Field names follow the API. Proxmox's API viewer leaves out `type`,
+    `wearout`, `rpm` and `by_id_link`, but PVE 9 sends them.
+
+    Two disks can share `wwn` and `by_id_link`: cheap SSDs of one model
+    report the same WWN, and the by-id link is built from it. `serial` is
+    what tells such disks apart, and `devpath` can change at a reboot.
+    """
+
+    # Such as /dev/sda or /dev/nvme0n1
+    devpath: str
+    type: DiskType = DiskType.UNKNOWN
+    # Bytes
+    size: int = 0
+    # SMART's verdict, as smartctl spells it: PASSED, OK (SAS), FAILED,
+    # UNKNOWN; None when Proxmox gives none
+    health: str | None = None
+    # Percent of the rated life left (100 is new), from SMART. None where
+    # SMART reports none, such as `N/A` for a hard disk
+    wearout: int | None = None
+    model: str | None = None
+    serial: str | None = None
+    # Space-padded or `unknown` as sent; trimmed here
+    vendor: str | None = None
+    wwn: str | None = None
+    by_id_link: str | None = None
+    # sata, sas, usb, nvme, ...
+    transport: str | None = None
+    # What Proxmox found on it, free text: ext4, LVM, BIOS boot, ZFS, ...
+    # None when it is unused
+    used: str | None = None
+    # Rotations per minute; 0 for a disk that doesn't spin. Proxmox sends
+    # it as a string for some hard disks
+    rpm: int | None = None
+    gpt: bool = False
+
+    @classmethod
+    def from_api(cls, raw: dict[str, Any]) -> Self:
+        """Read one entry, taking each field as Proxmox sends it."""
+        devpath = raw.get("devpath")
+        if not isinstance(devpath, str) or not devpath:
+            raise ValueError("disk without a devpath")
+        return cls(
+            devpath=devpath,
+            type=DiskType(raw["type"]) if raw.get("type") else DiskType.UNKNOWN,
+            size=_disk_number(raw.get("size")) or 0,
+            health=_disk_text(raw.get("health")),
+            wearout=_disk_number(raw.get("wearout")),
+            model=_disk_text(raw.get("model")),
+            serial=_disk_text(raw.get("serial")),
+            vendor=_disk_text(raw.get("vendor")),
+            wwn=_disk_text(raw.get("wwn")),
+            by_id_link=_disk_text(raw.get("by_id_link")),
+            transport=_disk_text(raw.get("transport")),
+            used=_disk_text(raw.get("used")),
+            rpm=_disk_number(raw.get("rpm")),
+            gpt=bool(raw.get("gpt")),
+        )
+
+
+@dataclass(slots=True)
+class NodeDisks:
+    """`nodes/{node}/disks/list`: the node's disks, partitions left out."""
+
+    disks: list[NodeDisk] = field(default_factory=list)
+
+    @classmethod
+    def from_api(cls, raw: Any, node: str) -> Self:
+        """Read every disk, leaving out (and logging once) what can't be read."""
+        disks: list[NodeDisk] = []
+        for entry in raw if isinstance(raw, list) else []:
+            if not isinstance(entry, dict):
+                _log_unknown(
+                    "Skipping disk entry of node %s that is not an object", node
+                )
+                continue
+            try:
+                disks.append(NodeDisk.from_api(entry))
+            except Exception:
+                # Once per disk, not on every poll
+                _log_unknown(
+                    "Failed to parse disk %r", f"{node} {entry.get('devpath')}"
+                )
+                _LOGGER.debug("Unparsable disk entry", exc_info=True)
+        return cls(disks=disks)
+
+
 @dataclass(slots=True)
 class ClusterStatusCluster(ProxmoxVEDataClass):
     """The `cluster` entry of `cluster/status`; a standalone node has none."""

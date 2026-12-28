@@ -268,6 +268,8 @@ async def main() -> None:
             pve.access.permissions(path=f"/nodes/{test_node}"),
         )
         await step("Storage", node.storage())
+        # Disks with SMART health and wearout (0.3.1).
+        await step("Disks", node.disks())
         await step(
             "Backups (last vzdump task)", node.tasks(typefilter="vzdump", limit=1)
         )
