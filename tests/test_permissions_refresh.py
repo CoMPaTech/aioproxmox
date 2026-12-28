@@ -394,6 +394,51 @@ async def test_the_refresh_as_a_whole_keeps_to_the_request_timeout():
 
 
 @pytest.mark.asyncio
+async def test_a_wait_for_the_refresh_counts_towards_the_request_timeout():
+    """A request that reads after waiting for a failed read gets the time left."""
+    pve, session = _client(permissions_max_age=60, timeout=0.4)
+    reads = 0
+
+    def request(method: str, url: str, **_: Any) -> AsyncMock:
+        nonlocal reads
+        path = url.split("/api2/json/", 1)[1]
+        read = reads = reads + (path == "access/permissions")
+
+        async def enter(*_: Any) -> AsyncMock:
+            if path == "access/permissions" and read == 2:
+                # The first request's read: the host drops it late
+                await asyncio.sleep(0.3)
+                raise aiohttp.ServerDisconnectedError
+            if path == "access/permissions" and read == 3:
+                # The waiting request's read: longer than any timeout
+                await asyncio.sleep(1)
+            return _response(200, GRANTED if read == 1 else [])
+
+        context = AsyncMock()
+        context.__aenter__.side_effect = enter
+        return context
+
+    session.request.side_effect = request
+    await pve.access.permissions()
+    _age(pve, 61)
+
+    async def waiting() -> float:
+        await asyncio.sleep(0.05)
+        started = time.monotonic()
+        await pve.request("GET", "nodes")
+        return time.monotonic() - started
+
+    first, waited = await asyncio.gather(
+        pve.request("GET", "nodes"), waiting(), return_exceptions=True
+    )
+
+    assert isinstance(first, ProxmoxConnectionError)
+    # About 0.25 s waiting and 0.15 s reading, not another 0.4 s on top
+    assert isinstance(waited, float)
+    assert waited < 0.55
+
+
+@pytest.mark.asyncio
 async def test_permissions_count_as_read_when_the_read_finishes(
     monkeypatch: pytest.MonkeyPatch,
 ):
