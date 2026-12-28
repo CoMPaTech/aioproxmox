@@ -15,6 +15,7 @@ This library was built out of necessity because existing ecosystem integrations 
 * **Password, Two-Factor or API Token:** Log in with a password (with a TOTP one-time code via `otp=`) or with an API token (`token_name=` / `token_value=`). An expired ticket is renewed, and with a password a refused renewal logs in again, without the caller noticing. A one-time code is never sent twice: after a two-factor login, a ticket that can no longer be renewed (an outage of more than two hours) raises `ProxmoxAuthError`, and the caller has to log in again with a fresh code.
 * **Cluster Failover:** The client learns the other nodes of the cluster (`learn_hosts_from_cluster()`) and moves to the next one that answers when its host goes away. See [Falling back to another node](docs/failover.md).
 * **Required Privileges:** `aioproxmox.privileges` tells which Proxmox privilege a route checks, generated from Proxmox's own API schema.
+* **Current Permissions:** once read, `pve.permissions` is read again before the next request when it is older than `permissions_max_age` (15 minutes by default). A privilege revoked in Proxmox is gone from `pve.permissions` after the next read that succeeds. Best effort: a read that fails keeps the old permissions until the next try, and a permissions object you kept doesn't change, so read `pve.permissions` again.
 
 ## Performance
 

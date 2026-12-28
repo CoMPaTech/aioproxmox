@@ -45,6 +45,12 @@ def mock_cluster_node_status() -> dict:
 
 
 @pytest.fixture
+def mock_cluster_status() -> list[dict]:
+    """Return fixture cluster status of a standalone node."""
+    return mock_pve_fixture("single_924_cluster_status.json")
+
+
+@pytest.fixture
 def mock_cluster_node_storage() -> list[dict]:
     """Return fixture cluster node storage."""
     return mock_pve_fixture("single_924_cluster_node_storage.json")
