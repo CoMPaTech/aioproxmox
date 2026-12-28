@@ -7,7 +7,7 @@ Copilot and CodeRabbit reviews are welcome, but the project doesn't depend on th
 ## How to review
 
 - Work out the base and head yourself. Review the whole change against `main`: `git diff $(git merge-base origin/main HEAD)` plus anything uncommitted.
-- For someone else's pull request, read it without checking it out, so your own work stays where it is: `gh pr view <n> --json baseRefName,headRefOid,files,body`, `git fetch origin pull/<n>/head`, then `gh pr diff <n>` and `git show <sha>:<path>`.
+- For someone else's pull request, read it without checking it out, so your own work stays where it is: `gh pr view <n> --json baseRefName,headRefOid,files,body`, `git fetch --no-write-fetch-head origin pull/<n>/head` (it leaves your `FETCH_HEAD` alone), then `gh pr diff <n>` and `git show <sha>:<path>`.
 - Read the code, not the author's description of it. The pull request body and commit messages are claims to check, not context to trust.
 - Read the code that produces the values the change uses, including its defaults and fallbacks, not only the diff.
 - Check `main` and the milestone before you report something: the branch may be behind, and the issue fixed or tracked already.
@@ -52,7 +52,7 @@ Go through each case for any new or changed recovery path:
 - A command (POST) after a connection failure where the request may have arrived. It's never repeated.
 - A setting `<= 0` that turns into a flood of requests.
 
-The rules these protect are in `AGENTS.md` and `docs/failover.md`: one move and one login per request, a one-time code never sent twice, an API token's 401 is final, a certificate error never causes a move, and credentials go only to the configured host or one the probe accepted.
+The rules these protect are in `AGENTS.md` and `docs/failover.md`: one move and one login per request, a one-time code never sent twice, an API token's 401 is final, a certificate error never causes a move, and the library's credentials go only to the configured host or one the probe accepted. The probe goes through the caller's session, so that holds only while the session carries no credentials of its own.
 
 ### Models
 
