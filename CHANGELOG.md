@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `lxc(...).status.shutdown()` shuts a container down cleanly, where `stop()` cuts it off at once (#95)
+- Once a caller has read the permissions (`access.permissions()`), the client tries to read them again before the next request when they are older than `permissions_max_age` (default 15 minutes; `None` turns this off, 0 or less is refused). `pve.permissions` is then a new object, so a caller sees a change by comparing it with the one it had. Best effort: a read that fails or times out keeps the old permissions until the next try, and a client without a timeout gives it 30 seconds at most; a refused login or a host that is gone is raised (#95)
+- `access.permissions()` takes a `timeout`, and raises a `ProxmoxError` for an answer that isn't a map of paths instead of an `AttributeError` (#95)
+
 ## [0.2.3] - 2026-12-17
 
 ### Added

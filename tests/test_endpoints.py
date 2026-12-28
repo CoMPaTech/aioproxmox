@@ -387,7 +387,7 @@ async def test_access_permissions_for_path():
     perms = await endpoint.permissions(path="/vms/101")
 
     client.request.assert_called_once_with(
-        "GET", "access/permissions", params={"path": "/vms/101"}
+        "GET", "access/permissions", params={"path": "/vms/101"}, timeout=None
     )
     # NoAccess on /vms/101 yields an empty response
     assert perms.has_vm_permission(101, "VM.PowerMgmt") is False
