@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `qemu(...).status.current()` and `lxc(...).status.current()` raise the error of their fallback `cluster/resources` fetch as it is, instead of as `ResourceNotFoundError`: refused credentials (`ProxmoxAuthError`) or a host that went away (`ProxmoxConnectionError`) no longer look like a guest that doesn't exist (#94)
+- `qemu(...).status.current()` no longer fails for a VM in a QEMU run state `QmpStatus` didn't list (`io-error`, `inmigrate`, `suspended`, `guest-panicked` and others): `QmpStatus` knows all of QEMU's run states, and one it doesn't know is logged once and read as `QmpStatus.UNKNOWN` (#96)
 
 ## [0.2.3] - 2026-12-17
 
