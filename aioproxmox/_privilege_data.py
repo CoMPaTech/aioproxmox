@@ -28,6 +28,7 @@ CHECKS: dict[tuple[str, str], tuple[tuple[str, tuple[str, ...], bool], ...]] = {
     ("GET", "nodes/{node}/qemu/{vmid}/status/current"): (
         ("/vms/{vmid}", ("VM.Audit",), False),
     ),
+    ("GET", "nodes/{node}/rrddata"): (("/nodes/{node}", ("Sys.Audit",), False),),
     ("GET", "nodes/{node}/status"): (("/nodes/{node}", ("Sys.Audit",), False),),
     ("POST", "nodes/{node}/lxc/{vmid}/snapshot"): (
         ("/vms/{vmid}", ("VM.Snapshot",), False),

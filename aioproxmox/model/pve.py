@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
 import logging
+import math
 import re
 from typing import Annotated, Any, Self
 
@@ -554,8 +555,11 @@ def _disk_wearout(value: Any) -> float | None:
     """
     if isinstance(value, bool):
         return None
-    if isinstance(value, int | float):
+    if isinstance(value, int):
         return value
+    if isinstance(value, float):
+        # NaN or infinity, which Python's JSON reader accepts, is no reading
+        return value if math.isfinite(value) else None
     return _disk_number(value)
 
 
@@ -684,6 +688,129 @@ class NodeDisks:
                 )
                 _LOGGER.debug("Unparsable disk entry", exc_info=True)
         return cls(disks=disks)
+
+
+class RRDTimeframe(StrEnum):
+    """How far back `rrddata` reaches (`timeframe`)."""
+
+    HOUR = "hour"
+    DAY = "day"
+    WEEK = "week"
+    MONTH = "month"
+    YEAR = "year"
+    DECADE = "decade"
+
+
+class RRDConsolidation(StrEnum):
+    """How `rrddata` sums up each row's interval (`cf`)."""
+
+    AVERAGE = "AVERAGE"
+    MAX = "MAX"
+
+
+def _rrd_number(value: Any) -> float | None:
+    """Read a value Proxmox sends as an int in one row and a float in the next.
+
+    NaN and infinity become None like a missing value: Python's JSON
+    reader accepts them, and they are no reading to show.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+@dataclass(slots=True)
+class NodeRRDRow:  # pylint: disable=too-many-instance-attributes
+    """One row of `nodes/{node}/rrddata`: the node over one interval.
+
+    Proxmox's API viewer documents no fields for this answer; these are
+    the ones PVE 9 sends, named as it does. A field Proxmox has no value
+    for in a row is missing from it, not zero: the row of the minute a
+    node started has no `netin` or `netout`. Such a field is None here.
+    """
+
+    # Unix time the interval starts
+    time: int
+    # Fraction of all CPUs, 0 to 1
+    cpu: float | None = None
+    # The CPU count, read as a float like every value here: rows are an
+    # interval's average or peak, as RRD sums them up
+    maxcpu: float | None = None
+    # Fraction of time waiting for I/O, 0 to 1
+    iowait: float | None = None
+    loadavg: float | None = None
+    # Bytes
+    memused: float | None = None
+    memtotal: float | None = None
+    memavailable: float | None = None
+    arcsize: float | None = None
+    swapused: float | None = None
+    swaptotal: float | None = None
+    rootused: float | None = None
+    roottotal: float | None = None
+    # Bytes per second over the interval, summed over the node's physical
+    # interfaces (pvestatd skips bridges, bonds, VLANs, taps and veths, so
+    # traffic between guests on a bridge isn't in it); a rate, not a counter
+    netin: float | None = None
+    netout: float | None = None
+    # Pressure stall information: percent of time stalled, 10 s average
+    pressurecpusome: float | None = None
+    pressureiosome: float | None = None
+    pressureiofull: float | None = None
+    pressurememorysome: float | None = None
+    pressurememoryfull: float | None = None
+
+    @classmethod
+    def from_api(cls, raw: dict[str, Any]) -> Self:
+        """Read one row; a field missing or not a number becomes None."""
+        time = raw.get("time")
+        if isinstance(time, bool) or not isinstance(time, int):
+            raise TypeError("rrddata row without a time")
+        values = {
+            name: _rrd_number(raw.get(name))
+            for name in cls.__dataclass_fields__
+            if name != "time"
+        }
+        return cls(time=time, **values)
+
+
+@dataclass(slots=True)
+class NodeRRDData:
+    """`nodes/{node}/rrddata`: the node's statistics, oldest row first.
+
+    One row per minute for `hour` (60 rows) and, on PVE 9, for `day` too;
+    longer time frames have fewer rows per hour.
+    """
+
+    rows: list[NodeRRDRow] = field(default_factory=list)
+
+    @property
+    def latest(self) -> NodeRRDRow | None:
+        """The newest row, or None when there is none.
+
+        Proxmox keeps a newest row that has only some of its values, so a
+        field can be None here while the row before has it; read back
+        through `rows` for the last value there is.
+        """
+        return self.rows[-1] if self.rows else None
+
+    @classmethod
+    def from_api(cls, raw: Any, node: str) -> Self:
+        """Read every row, leaving out (and logging once) what can't be read."""
+        rows: list[NodeRRDRow] = []
+        for entry in raw if isinstance(raw, list) else []:
+            if not isinstance(entry, dict):
+                _log_unknown(
+                    "Skipping rrddata row of node %s that is not an object", node
+                )
+                continue
+            try:
+                rows.append(NodeRRDRow.from_api(entry))
+            except TypeError:
+                _log_unknown("Skipping rrddata row of node %s without a time", node)
+        rows.sort(key=lambda row: row.time)
+        return cls(rows=rows)
 
 
 @dataclass(slots=True)

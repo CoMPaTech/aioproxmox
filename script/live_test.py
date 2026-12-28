@@ -34,6 +34,11 @@ async def read_configs(
         )
 
 
+async def _latest_rrd(node: Any) -> Any:
+    """Read the hour of rrddata and keep only its newest row for the log."""
+    return (await node.rrddata()).latest
+
+
 async def main() -> None:
     """Quick example script."""
     parser = argparse.ArgumentParser(description="Example")
@@ -270,6 +275,8 @@ async def main() -> None:
         await step("Storage", node.storage())
         # Disks with SMART health and wearout (0.3.1).
         await step("Disks", node.disks())
+        # The node's statistics over the last hour, a row a minute (0.3.1).
+        await step("Statistics, latest of the hour", _latest_rrd(node))
         await step(
             "Backups (last vzdump task)", node.tasks(typefilter="vzdump", limit=1)
         )

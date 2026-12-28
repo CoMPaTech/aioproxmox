@@ -162,3 +162,9 @@ def mock_lxc_config() -> dict[str, Any]:
 def mock_node_disks() -> list[dict]:
     """Return fixture disks of a node: NVMe, two SATA SSDs sharing a WWN, an HDD."""
     return mock_pve_fixture("single_924_node_disks.json")
+
+
+@pytest.fixture
+def mock_node_rrddata_hour() -> list[dict]:
+    """Return fixture rrddata of a node over an hour, the node started mid-way."""
+    return mock_pve_fixture("single_924_node_rrddata_hour.json")
