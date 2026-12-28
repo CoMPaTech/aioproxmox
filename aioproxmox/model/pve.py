@@ -546,7 +546,7 @@ def _disk_number(value: Any) -> int | None:
 
 
 def _disk_wearout(value: Any) -> float | None:
-    """Read wearout: a number, `N/A` when there is none.
+    """Read wearout as a number; None for `N/A`, which means there is none.
 
     For NVMe and SAS Proxmox sends `100 - <Percentage Used>`, which it
     reads with decimals, so it can be a float, and below 0 for a disk past
