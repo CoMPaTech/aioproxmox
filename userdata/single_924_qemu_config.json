@@ -1,0 +1,29 @@
+{
+  "data": {
+    "memory": "20480",
+    "cores": 4,
+    "net1": "virtio=BC:24:11:00:01:01,bridge=vmbr0,firewall=1,tag=39",
+    "scsihw": "virtio-scsi-single",
+    "net0": "virtio=02:00:00:00:01:00,bridge=vmbr0",
+    "efidisk0": "local-lvm:vm-105-disk-1,efitype=4m,pre-enrolled-keys=1,size=4M",
+    "onboot": 1,
+    "net2": "virtio=BC:24:11:00:01:02,bridge=vmbr0,firewall=1,tag=42",
+    "digest": "0000000000000000000000000000000000000000",
+    "ostype": "l26",
+    "sockets": 2,
+    "name": "vm-multi-nic",
+    "ide2": "none,media=cdrom",
+    "cpu": "x86-64-v3",
+    "vmgenid": "00000000-0000-0000-0000-000000000000",
+    "startup": "order=2",
+    "agent": "1",
+    "net3": "virtio=BC:24:11:00:01:03,bridge=vmbr0,firewall=1,tag=44",
+    "smbios1": "uuid=00000000-0000-0000-0000-000000000000",
+    "bios": "ovmf",
+    "protection": 1,
+    "scsi0": "local-lvm:vm-105-disk-0,iothread=1,size=128G",
+    "numa": 1,
+    "boot": "order=scsi0;ide2;net0",
+    "meta": "creation-qemu=8.1.2,ctime=1701623388"
+  }
+}

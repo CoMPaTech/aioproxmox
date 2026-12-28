@@ -1,0 +1,20 @@
+{
+  "data": {
+    "cores": 2,
+    "hostname": "ct-docs",
+    "memory": 3072,
+    "unprivileged": 1,
+    "net0": "name=eth0,bridge=vmbr0,gw=192.168.1.1,hwaddr=BC:24:11:00:02:00,ip=192.168.1.23/24,type=veth",
+    "arch": "amd64",
+    "onboot": 1,
+    "nameserver": "192.168.1.1",
+    "rootfs": "local-lvm:vm-501-disk-0,size=12G",
+    "digest": "0000000000000000000000000000000000000000",
+    "tags": "document;management",
+    "ostype": "debian",
+    "parent": "update",
+    "features": "keyctl=1,nesting=1,fuse=1",
+    "description": "Redacted description\n",
+    "swap": 512
+  }
+}
