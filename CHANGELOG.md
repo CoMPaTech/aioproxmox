@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `qemu(...).config()` and `lxc(...).config()` read a guest's network devices from its config, as a `QemuConfig` with a `QemuNetwork` per `netN` (`model`, `macaddr`, `bridge`) or an `LXCConfig` with an `LXCNetwork` per `netN` (`name`, `hwaddr`, `bridge`). A `netN` value that isn't text is left out, and an address that can't be read becomes `None`; each is logged once per guest and entry. Addresses are lower case. `macs` lists once each address that names the guest, leaving out `00:00:00:00:00:00` and multicast addresses (`ff:ff:ff:ff:ff:ff` included), which can't identify one device; `all_macs` keeps them. A NIC model newer than the library is kept as Proxmox spells it and logged once. It reads the values in effect, answers for stopped guests too, and needs `VM.Audit` (#102)
+
 ### Changed
 
 - `learn_hosts_from_cluster()` replaces the hosts it learned before when `cluster/status` names a node, so a node that left is forgotten, and keeps them when the answer names none or can't be read. It returns the hosts besides the configured one, for a caller to store and pass to `learn_hosts()` at its next start. With certificate verification on and the configured host given by name, every node is tried as `<node>.<domain>` before its address (#101)

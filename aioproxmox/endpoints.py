@@ -11,6 +11,7 @@ from .model.pve import (
     ClusterResourcesCollection,
     ClusterStatus,
     ContainerResource,
+    LXCConfig,
     LXCStatus,
     NodeAptUpdate,
     NodeAptUpdateProperty,
@@ -21,6 +22,7 @@ from .model.pve import (
     NodeTasks,
     NodeVersion,
     QemuAgentStatus,
+    QemuConfig,
     QemuResource,
     QemuStatus,
 )
@@ -266,6 +268,20 @@ class QemuEndpoint:
         self.status = QemuStatusEndpoint(client, node, vmid)
         self.agent = QemuAgentEndpoint(client, node, vmid)
 
+    async def config(self) -> QemuConfig:
+        """Fetch the VM's NICs from its config.
+
+        The values in effect, not changes still pending a restart.
+        """
+        raw = await self.client.request(
+            "GET", f"nodes/{self.node}/qemu/{self.vmid}/config", params={"current": 1}
+        )
+        if not isinstance(raw, dict):
+            raise ProxmoxError(
+                f"Expected dict response from VM config, got {type(raw)}"
+            )
+        return QemuConfig.from_api(raw, self.vmid)
+
 
 class LXCStatusEndpoint:
     """LXC nested status endpoint."""
@@ -351,6 +367,20 @@ class LXCEndpoint:
         self.node = node
         self.vmid = vmid
         self.status = LXCStatusEndpoint(client, node, vmid)
+
+    async def config(self) -> LXCConfig:
+        """Fetch the container's network interfaces from its config.
+
+        The values in effect, not changes still pending a restart.
+        """
+        raw = await self.client.request(
+            "GET", f"nodes/{self.node}/lxc/{self.vmid}/config", params={"current": 1}
+        )
+        if not isinstance(raw, dict):
+            raise ProxmoxError(
+                f"Expected dict response from container config, got {type(raw)}"
+            )
+        return LXCConfig.from_api(raw, self.vmid)
 
 
 def _permission_map(raw: Any) -> dict[str, dict[str, int]]:

@@ -144,3 +144,15 @@ def mock_pve_dual_node_cluster_raw() -> list[dict]:
             "maxdisk": 10,
         },
     ]
+
+
+@pytest.fixture
+def mock_qemu_config() -> dict[str, Any]:
+    """Return a VM config with four NICs."""
+    return mock_pve_fixture("single_924_qemu_config.json")
+
+
+@pytest.fixture
+def mock_lxc_config() -> dict[str, Any]:
+    """Return a container config."""
+    return mock_pve_fixture("single_924_lxc_config.json")

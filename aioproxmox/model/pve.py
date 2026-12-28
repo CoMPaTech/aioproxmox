@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
 import logging
+import re
 from typing import Annotated, Any, Self
 
 from mashumaro import DataClassDictMixin
@@ -576,6 +577,262 @@ class ClusterStatus:
                 _log_unknown("Failed to parse cluster/status entry %r", entry.get("id"))
                 _LOGGER.debug("Unparsable cluster/status entry", exc_info=True)
         return status
+
+
+_GUEST_NET_KEY = re.compile(r"net(\d+)")
+_MAC = re.compile(r"[0-9a-f]{2}(?::[0-9a-f]{2}){5}")
+# NIC models a VM's netN accepts, as qemu-server's Network.pm lists them;
+# each is also the key that carries the address: `virtio=BC:24:11:..`.
+# Not an enum with UNKNOWN: a model added after this release keeps its name
+QEMU_NIC_MODELS = frozenset(
+    {
+        "e1000",
+        "e1000-82540em",
+        "e1000-82544gc",
+        "e1000-82545em",
+        "e1000e",
+        "i82551",
+        "i82557b",
+        "i82559er",
+        "ne2k_isa",
+        "ne2k_pci",
+        "pcnet",
+        "rtl8139",
+        "virtio",
+        "vmxnet3",
+    }
+)
+
+
+# netN options that are not a NIC model's name; the fallback for a model
+# newer than this list skips them
+_QEMU_NET_OPTIONS = frozenset(
+    {
+        "bridge",
+        "firewall",
+        "host-tunnel",
+        "link_down",
+        "macaddr",
+        "model",
+        "mtu",
+        "queues",
+        "rate",
+        "tag",
+        "trunks",
+    }
+)
+
+
+def _newer_nic_model(
+    options: dict[str, str], address: str | None
+) -> tuple[str | None, str | None]:
+    """Find a NIC model added after QEMU_NIC_MODELS, and the address it carries.
+
+    Proxmox writes a model as `<model>=<address>`, or on its own when no
+    address is set; a part without a value can only be the model, its
+    default key. Failing both, the first other part is taken, so an
+    address that can't be read is still reported instead of the NIC
+    losing its model too.
+    """
+    unknown = [
+        (option, value)
+        for option, value in options.items()
+        if option not in _QEMU_NET_OPTIONS
+    ]
+    for option, value in unknown:
+        if _MAC.fullmatch(value.lower()):
+            return option, value
+    for option, value in unknown:
+        if not value:
+            return option, address
+    if unknown:
+        option, value = unknown[0]
+        return option, address or value
+    return None, address
+
+
+def _option_string(raw: str) -> dict[str, str]:
+    """Split a Proxmox `key=value,key=value` property string.
+
+    A part without `=` is kept with an empty value: a VM's NIC model may
+    be spelled without the address Proxmox normally adds to it.
+    """
+    options: dict[str, str] = {}
+    for part in raw.split(","):
+        key, _, value = part.partition("=")
+        if key := key.strip():
+            options.setdefault(key, value.strip())
+    return options
+
+
+def _device_mac(mac: str) -> bool:
+    """Return whether an address can name one device on the network.
+
+    The all-zero address names none, and a multicast address (bit 0 of
+    the first byte set, broadcast included) names a group.
+    """
+    return mac != "00:00:00:00:00:00" and not int(mac[:2], 16) & 1
+
+
+def _mac(value: str | None, vmid: int, key: str) -> str | None:
+    """Return the address in lower case, or None when it is not one."""
+    if not value:
+        return None
+    mac = value.lower()
+    if _MAC.fullmatch(mac):
+        return mac
+    _log_unknown("Skipping unreadable address of guest %s", f"{vmid} {key}")
+    return None
+
+
+def _net_entries(raw: Any, vmid: int) -> list[tuple[str, dict[str, str]]]:
+    """Return the netN entries of a config, split and in netN order."""
+    entries: list[tuple[int, str, dict[str, str]]] = []
+    for key, value in raw.items() if isinstance(raw, dict) else ():
+        if not isinstance(key, str) or not (match := _GUEST_NET_KEY.fullmatch(key)):
+            continue
+        if not isinstance(value, str):
+            _log_unknown(
+                "Skipping network entry of guest %s that is not text", f"{vmid} {key}"
+            )
+            continue
+        entries.append((int(match.group(1)), key, _option_string(value)))
+    return [(key, options) for _, key, options in sorted(entries)]
+
+
+@dataclass(slots=True)
+class QemuNetwork:
+    """A `netN` entry of a VM's config: one NIC Proxmox gives it."""
+
+    # The config key, such as net0
+    key: str
+    # One of QEMU_NIC_MODELS, or a newer one as Proxmox spells it
+    model: str | None = None
+    # Lower case; Proxmox writes it in upper case
+    macaddr: str | None = None
+    bridge: str | None = None
+
+
+@dataclass(slots=True)
+class LXCNetwork:
+    """A `netN` entry of a container's config: one interface Proxmox gives it."""
+
+    # The config key, such as net0
+    key: str
+    # The interface name inside the container, such as eth0
+    name: str | None = None
+    # Lower case; Proxmox writes it in upper case
+    hwaddr: str | None = None
+    bridge: str | None = None
+
+
+@dataclass(slots=True)
+class QemuConfig:
+    """What `nodes/{node}/qemu/{vmid}/config` says about a VM's NICs.
+
+    Only the network devices are read; the config holds much more. It is
+    the stored configuration, so it answers for a stopped VM too and
+    lists only the NICs Proxmox gives the VM, never interfaces the guest
+    makes itself.
+    """
+
+    networks: list[QemuNetwork] = field(default_factory=list)
+
+    @property
+    def all_macs(self) -> list[str]:
+        """The addresses of the NICs, each once, in netN order.
+
+        Every address that could be read, including the all-zero,
+        broadcast and multicast ones that `macs` leaves out.
+        """
+        return list(dict.fromkeys(net.macaddr for net in self.networks if net.macaddr))
+
+    @property
+    def macs(self) -> list[str]:
+        """The addresses that name this guest, each once, in netN order.
+
+        Leaves out `00:00:00:00:00:00` and multicast addresses (bit 0 of
+        the first byte set, so `ff:ff:ff:ff:ff:ff` too), which can't
+        identify one device. Use this to link the guest to a device that a
+        router or scanner sees.
+        """
+        return [mac for mac in self.all_macs if _device_mac(mac)]
+
+    @classmethod
+    def from_api(cls, raw: Any, vmid: int) -> Self:
+        """Read the netN entries, in any order of their keys.
+
+        Proxmox writes `<model>=<address>,bridge=..`, but a hand-edited
+        config is served as written, also as `model=..,macaddr=..`.
+        """
+        networks: list[QemuNetwork] = []
+        for key, options in _net_entries(raw, vmid):
+            model = options.get("model")
+            address = options.get("macaddr")
+            for option, value in options.items():
+                if option in QEMU_NIC_MODELS:
+                    model = model or option
+                    address = address or value
+                    break
+            else:
+                if not model:
+                    model, address = _newer_nic_model(options, address)
+            if model and model not in QEMU_NIC_MODELS:
+                _log_unknown("Unknown QEMU NIC model encountered: %r", model)
+            networks.append(
+                QemuNetwork(
+                    key=key,
+                    model=model,
+                    macaddr=_mac(address, vmid, key),
+                    bridge=options.get("bridge") or None,
+                )
+            )
+        return cls(networks=networks)
+
+
+@dataclass(slots=True)
+class LXCConfig:
+    """What `nodes/{node}/lxc/{vmid}/config` says about a container's interfaces.
+
+    Only the network devices are read, see QemuConfig.
+    """
+
+    networks: list[LXCNetwork] = field(default_factory=list)
+
+    @property
+    def all_macs(self) -> list[str]:
+        """The addresses of the interfaces, each once, in netN order.
+
+        Every address that could be read, including the all-zero,
+        broadcast and multicast ones that `macs` leaves out.
+        """
+        return list(dict.fromkeys(net.hwaddr for net in self.networks if net.hwaddr))
+
+    @property
+    def macs(self) -> list[str]:
+        """The addresses that name this guest, each once, in netN order.
+
+        Leaves out `00:00:00:00:00:00` and multicast addresses (bit 0 of
+        the first byte set, so `ff:ff:ff:ff:ff:ff` too), which can't
+        identify one device. Use this to link the guest to a device that a
+        router or scanner sees.
+        """
+        return [mac for mac in self.all_macs if _device_mac(mac)]
+
+    @classmethod
+    def from_api(cls, raw: Any, vmid: int) -> Self:
+        """Read the netN entries."""
+        return cls(
+            networks=[
+                LXCNetwork(
+                    key=key,
+                    name=options.get("name") or None,
+                    hwaddr=_mac(options.get("hwaddr"), vmid, key),
+                    bridge=options.get("bridge") or None,
+                )
+                for key, options in _net_entries(raw, vmid)
+            ]
+        )
 
 
 @dataclass(slots=True)

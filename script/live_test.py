@@ -3,7 +3,7 @@
 
 import argparse
 import asyncio
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 import getpass
 import logging
 import time
@@ -15,6 +15,23 @@ import aioproxmox
 from aioproxmox.privileges import privileges_for
 
 _LOGGER = logging.getLogger(__name__)
+
+
+async def read_configs(
+    step: Callable[[str, Awaitable[Any]], Awaitable[Any]],
+    pve: aioproxmox.ProxmoxVE,
+    node_of: dict[int, str],
+    vms: tuple[int | None, ...],
+    containers: tuple[int | None, ...],
+) -> None:
+    """Read the config of each guest given, skipping the ones not found."""
+    for vmid in filter(None, vms):
+        await step(f"Config of VM {vmid}", pve.nodes(node_of[vmid]).qemu(vmid).config())
+    for vmid in filter(None, containers):
+        await step(
+            f"Config of container {vmid}",
+            pve.nodes(node_of[vmid]).lxc(vmid).config(),
+        )
 
 
 async def main() -> None:
@@ -287,6 +304,8 @@ async def main() -> None:
                     f"Guest agent ping, {label.lower()} VM {vmid}",
                     pve.nodes(node_of[vmid]).qemu(vmid).agent.ping(timeout=10),
                 )
+        # The NICs a guest's config gives it, stopped or running (0.3.1).
+        await read_configs(step, pve, node_of, (started_vm, stopped_vm), (started_lxc,))
         call_time("Done")
 
 
