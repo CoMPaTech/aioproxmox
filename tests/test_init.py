@@ -117,6 +117,113 @@ async def test_http_auth_ticket_success():
     assert headers["CSRFPreventionToken"] == "mock_csrf"
 
 
+def _login_answering(*answers: object) -> AsyncMock:
+    """A session whose logins answer 200 with `answers` in turn."""
+    session = AsyncMock(spec=aiohttp.ClientSession)
+    contexts = []
+    for answer in answers:
+        response = AsyncMock()
+        response.status = 200
+        response.json.return_value = answer
+        contexts.append(AsyncMock(__aenter__=AsyncMock(return_value=response)))
+    session.post.side_effect = contexts
+    return session
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {},
+        [],
+        {"data": None},
+        {"data": []},
+        {"data": {"ticket": "PVE:root@pam:half"}},
+        {"data": {"ticket": 1, "CSRFPreventionToken": "c"}},
+    ],
+)
+async def test_http_auth_ticket_answer_without_a_ticket(answer: object):
+    """A 200 without a ticket is raised as the answer it is, its body left out."""
+    auth = ProxmoxHTTPAuth(
+        "root@pam",
+        "password",
+        base_url="https://mock",
+        session=_login_answering(answer),
+    )
+
+    with pytest.raises(ProxmoxResponseError) as exc_info:
+        await auth.async_init()
+
+    assert exc_info.value.status == 200
+    assert exc_info.value.endpoint == "access/ticket"
+    assert "PVE:" not in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+async def test_http_auth_ticket_tfa_answer_without_a_ticket():
+    """The second step of a two-factor login is held to the same answer."""
+    auth = ProxmoxHTTPAuth(
+        "root@pam",
+        "password",
+        otp="123456",
+        base_url="https://mock",
+        session=_login_answering(
+            {"data": {"ticket": "temp", "CSRFPreventionToken": "temp", "NeedTFA": 1}},
+            {"data": {"ticket": "final"}},
+        ),
+    )
+
+    with pytest.raises(ProxmoxResponseError):
+        await auth.async_init()
+
+
+@pytest.mark.asyncio
+async def test_http_auth_ticket_capabilities_proxmox_adds_later():
+    """A capability category the model doesn't know is left out, not fatal."""
+    auth = ProxmoxHTTPAuth(
+        "root@pam",
+        "password",
+        base_url="https://mock",
+        session=_login_answering(
+            {
+                "data": {
+                    "ticket": "t",
+                    "CSRFPreventionToken": "c",
+                    "cap": {
+                        "vms": {"VM.PowerMgmt": 1},
+                        "future": {"Future.Thing": 1},
+                        "nodes": 1,
+                    },
+                }
+            }
+        ),
+    )
+
+    await auth.async_init()
+
+    assert auth.capabilities is not None
+    assert auth.capabilities.has_vm_permission("VM.PowerMgmt")
+    assert auth.capabilities.nodes == {}
+
+
+@pytest.mark.asyncio
+async def test_http_auth_ticket_capabilities_that_are_not_a_map():
+    """A `cap` that isn't a map of categories gives no capabilities."""
+    auth = ProxmoxHTTPAuth(
+        "root@pam",
+        "password",
+        base_url="https://mock",
+        session=_login_answering(
+            {"data": {"ticket": "t", "CSRFPreventionToken": "c", "cap": []}}
+        ),
+    )
+
+    await auth.async_init()
+
+    assert auth.capabilities is not None
+    assert not auth.capabilities.has_vm_permission("VM.PowerMgmt")
+
+
 @pytest.mark.asyncio
 async def test_http_auth_ticket_failure():
     """Test failed authentication."""

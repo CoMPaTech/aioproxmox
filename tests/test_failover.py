@@ -227,6 +227,151 @@ async def test_learning_hosts_survives_a_refused_status_read():
     assert pve.hosts == ("192.0.2.1",)
 
 
+def _cluster_answer(*nodes: dict[str, object]) -> AsyncMock:
+    return _response(
+        200,
+        [
+            {"type": "cluster", "id": "cluster", "name": "lab", "nodes": len(nodes)},
+            *({"type": "node", "id": f"node/{n['name']}", **n} for n in nodes),
+        ],
+    )
+
+
+@pytest.mark.asyncio
+async def test_learning_from_the_cluster_forgets_a_node_that_left():
+    """A fresh membership list replaces what was learned, and is returned."""
+    pve, session = _client_with_session()
+    pve.learn_hosts(["192.0.2.7", "192.0.2.2"])
+    session.request.return_value.__aenter__.return_value = _cluster_answer(
+        {"name": "pve1", "ip": "192.0.2.1", "local": 1},
+        {"name": "pve2", "ip": "192.0.2.2"},
+        {"name": "pve3", "ip": "192.0.2.3"},
+    )
+
+    learned = await pve.learn_hosts_from_cluster()
+
+    assert pve.hosts == ("192.0.2.1", "192.0.2.2", "192.0.2.3")
+    assert learned == ["192.0.2.2", "192.0.2.3"]
+
+
+@pytest.mark.asyncio
+async def test_a_standalone_node_forgets_its_former_peers():
+    """A cluster split into standalone servers leaves the configured host alone."""
+    pve, session = _client_with_session()
+    pve.learn_hosts(["192.0.2.2"])
+    session.request.return_value.__aenter__.return_value = _response(
+        200, [{"type": "node", "id": "node/pve1", "name": "pve1", "local": 1}]
+    )
+
+    assert await pve.learn_hosts_from_cluster() == []
+    assert pve.hosts == ("192.0.2.1",)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _response(200, []),
+        _response(200, [{"type": "cluster", "id": "cluster", "name": "lab"}]),
+        _response(403, text="denied"),
+    ],
+)
+async def test_an_answer_naming_no_node_keeps_the_hosts(answer: AsyncMock):
+    """No node named, or none read, is no sign that one left."""
+    pve, session = _client_with_session()
+    pve.learn_hosts(["192.0.2.2"])
+    session.request.return_value.__aenter__.return_value = answer
+
+    assert await pve.learn_hosts_from_cluster() is None
+    assert pve.hosts == ("192.0.2.1", "192.0.2.2")
+
+
+def _named_client(verify_ssl: bool | ssl.SSLContext) -> tuple[ProxmoxVE, AsyncMock]:
+    session = AsyncMock(spec=aiohttp.ClientSession)
+    pve = ProxmoxVE(
+        session=session,
+        host="pve1.example.com",
+        user="root@pam",
+        token_name="ha",
+        token_value="secret",
+        verify_ssl=verify_ssl,
+    )
+    session.request.return_value.__aenter__.return_value = _cluster_answer(
+        {"name": "pve1", "ip": "192.0.2.1", "local": 1},
+        {"name": "pve2", "ip": "192.0.2.2"},
+    )
+    return pve, session
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "verify_ssl", [True, ssl.create_default_context()], ids=["true", "context"]
+)
+async def test_a_verified_cluster_is_learned_by_name_first(
+    verify_ssl: bool | ssl.SSLContext,
+):
+    """A certificate names the node, so its name in the domain is tried first."""
+    pve, _ = _named_client(verify_ssl)
+
+    learned = await pve.learn_hosts_from_cluster()
+
+    assert learned == ["pve2.example.com", "192.0.2.2"]
+
+
+@pytest.mark.asyncio
+async def test_a_node_without_an_address_is_learned_by_name():
+    """A node `cluster/status` gives no address for is still tried by name."""
+    pve, session = _named_client(True)
+    session.request.return_value.__aenter__.return_value = _cluster_answer(
+        {"name": "pve2"}
+    )
+
+    assert await pve.learn_hosts_from_cluster() == ["pve2.example.com"]
+
+
+@pytest.mark.asyncio
+async def test_a_context_that_verifies_nothing_is_learned_by_address():
+    """An SSLContext with CERT_NONE verifies nothing, so no name is guessed."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    pve, _ = _named_client(context)
+
+    assert await pve.learn_hosts_from_cluster() == ["192.0.2.2"]
+
+
+@pytest.mark.asyncio
+async def test_a_host_the_caller_added_is_replaced_by_the_cluster():
+    """The cluster's list replaces hosts from learn_hosts() as well, as documented."""
+    pve, session = _client_with_session()
+    pve.learn_hosts(["198.51.100.12"])
+    session.request.return_value.__aenter__.return_value = _cluster_answer(
+        {"name": "pve2", "ip": "192.0.2.2"}
+    )
+
+    assert await pve.learn_hosts_from_cluster() == ["192.0.2.2"]
+
+
+@pytest.mark.asyncio
+async def test_an_unverified_cluster_is_learned_by_address():
+    """Without verification no name is guessed: the address is what Proxmox gives."""
+    pve, _ = _named_client(False)
+
+    assert await pve.learn_hosts_from_cluster() == ["192.0.2.2"]
+
+
+@pytest.mark.asyncio
+async def test_a_cluster_configured_by_address_is_learned_by_address():
+    """There is no domain to put a node's name in when the host is an address."""
+    pve, session = _client_with_session()
+    session.request.return_value.__aenter__.return_value = _cluster_answer(
+        {"name": "pve2", "ip": "192.0.2.2"}
+    )
+
+    assert pve.verify_ssl is True
+    assert await pve.learn_hosts_from_cluster() == ["192.0.2.2"]
+
+
 @pytest.mark.asyncio
 async def test_cluster_status_models_the_cluster_and_its_nodes():
     """cluster/status: the cluster entry and one model per node."""

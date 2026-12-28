@@ -48,7 +48,9 @@ there, and what is wrong with it is for the user to hear about.
 A node the client might fall back to is different. Its certificate is
 checked when the client asks whether it is there, and one that does not
 verify counts as no answer: that node is passed over for the next one, and
-the caller does not see the error. It is asked by the address the cluster
-names, so its certificate has to be valid for that address; a certificate
-that names only the node wants the nodes learned by name with
-`learn_hosts()`. See [Falling back to another node](failover.md).
+the caller does not see the error. With the configured host given by name,
+`learn_hosts_from_cluster()` adds every node by its name in that domain
+before its address, so a certificate that names only the node still
+verifies. A cluster set up by address is asked by the addresses it names,
+and its certificates have to be valid for those. See
+[Falling back to another node](failover.md).
