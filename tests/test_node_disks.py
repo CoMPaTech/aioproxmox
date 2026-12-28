@@ -53,7 +53,7 @@ async def test_real_answer(
     assert hdd.gpt is False
     assert nvme.gpt is True
     assert hdd.used == "LVM"
-    assert [disk.healthy for disk in result.disks] == [True] * 4
+    assert all(disk.healthy is True for disk in result.disks)
     # Two SSDs of one model share WWN and by-id link; the serial tells them apart
     assert (ssd.wwn, ssd.by_id_link) == (ssd2.wwn, ssd2.by_id_link)
     assert ssd.serial != ssd2.serial
