@@ -749,7 +749,7 @@ class QemuConfig:
 
     @property
     def macs(self) -> list[str]:
-        """The addresses that name this guest on the network, as all_macs.
+        """The addresses that name this guest, each once, in netN order.
 
         Leaves out `00:00:00:00:00:00` and multicast addresses (bit 0 of
         the first byte set, so `ff:ff:ff:ff:ff:ff` too), which can't
@@ -810,7 +810,7 @@ class LXCConfig:
 
     @property
     def macs(self) -> list[str]:
-        """The addresses that name this guest on the network, as all_macs.
+        """The addresses that name this guest, each once, in netN order.
 
         Leaves out `00:00:00:00:00:00` and multicast addresses (bit 0 of
         the first byte set, so `ff:ff:ff:ff:ff:ff` too), which can't
