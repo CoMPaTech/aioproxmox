@@ -533,15 +533,18 @@ class ProxmoxVE:
 
         The nodes `cluster/status` names, other than the one that answered,
         replace the hosts learned before, as `learn_hosts(replace=True)`
-        does: a node that left the cluster is forgotten. An answer that
-        names no node, or a read that fails, is no sign that one left, and
-        leaves the list as it is.
+        does: a node that left the cluster is forgotten. That includes hosts
+        a caller added with `learn_hosts()`; one it wants kept is added
+        again after this. An answer that names no node, or a read that
+        fails, is no sign that one left, and leaves the list as it is.
 
         With certificate verification on and the configured host given by
         name, every node is tried by its name in that domain first -
         `pve2.example.com` next to `pve1.example.com` - and by its address
         after that: a certificate rarely names an address, so a node asked
-        by its address would be refused before it could answer.
+        by its address would be refused before it could answer. Each node
+        is then two hosts to probe, so a failover round can take up to
+        twice as long.
 
         Returns the hosts besides the configured one, for a caller to keep
         and hand to `learn_hosts()` at its next start, when the configured
@@ -556,7 +559,11 @@ class ProxmoxVE:
         if not status.nodes:
             _LOGGER.debug("cluster/status named no nodes; keeping the hosts known")
             return None
-        domain = None if self.verify_ssl is False else _domain_of(self._hosts[0])
+        verifying = self.verify_ssl is not False and not (
+            isinstance(self.verify_ssl, ssl.SSLContext)
+            and self.verify_ssl.verify_mode == ssl.CERT_NONE
+        )
+        domain = _domain_of(self._hosts[0]) if verifying else None
         hosts: list[str] = []
         for node in status.nodes:
             if node.local:

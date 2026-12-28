@@ -13,7 +13,9 @@ It returns the hosts it now knows besides the configured one, for a caller
 to store. `learn_hosts()` takes addresses from anywhere else: what a
 consumer stored from an earlier session, so it has somewhere to go when
 the configured host is the one that is down at the start, or one the user
-typed. The configured host stays first in the list, whatever is added.
+typed. The next successful `learn_hosts_from_cluster()` replaces those as
+well, so an address the cluster doesn't name has to be added again after
+it. The configured host stays first in the list, whatever is added.
 
 Addresses are kept the way the configured host is — without a port, an IPv6
 address in brackets — so one host spelled two ways is one entry. A name and
@@ -47,7 +49,11 @@ certificate valid for the name or address it is asked by, which per-node
 certificates rarely are for an address. So with verification on and the
 configured host given by name - `pve1.example.com` - every node is learned
 as `<node>.example.com` first and by its address after that. A cluster set
-up by address gets addresses only: there is no domain to put a name in.
+up by address gets addresses only: there is no domain to put a name in. An
+`ssl.SSLContext` that verifies nothing (`CERT_NONE`) counts as verification
+off. Two hosts per node means up to two probes per node in a failover round:
+a name that doesn't resolve fails fast, one that answers slowly can take
+`PROBE_TIMEOUT` like any other.
 
 ## When it moves
 

@@ -207,6 +207,24 @@ async def test_http_auth_ticket_capabilities_proxmox_adds_later():
 
 
 @pytest.mark.asyncio
+async def test_http_auth_ticket_capabilities_that_are_not_a_map():
+    """A `cap` that isn't a map of categories gives no capabilities."""
+    auth = ProxmoxHTTPAuth(
+        "root@pam",
+        "password",
+        base_url="https://mock",
+        session=_login_answering(
+            {"data": {"ticket": "t", "CSRFPreventionToken": "c", "cap": []}}
+        ),
+    )
+
+    await auth.async_init()
+
+    assert auth.capabilities is not None
+    assert not auth.capabilities.has_vm_permission("VM.PowerMgmt")
+
+
+@pytest.mark.asyncio
 async def test_http_auth_ticket_failure():
     """Test failed authentication."""
     session = AsyncMock(spec=aiohttp.ClientSession)

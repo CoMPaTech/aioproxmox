@@ -319,6 +319,40 @@ async def test_a_verified_cluster_is_learned_by_name_first(
 
 
 @pytest.mark.asyncio
+async def test_a_node_without_an_address_is_learned_by_name():
+    """A node `cluster/status` gives no address for is still tried by name."""
+    pve, session = _named_client(True)
+    session.request.return_value.__aenter__.return_value = _cluster_answer(
+        {"name": "pve2"}
+    )
+
+    assert await pve.learn_hosts_from_cluster() == ["pve2.example.com"]
+
+
+@pytest.mark.asyncio
+async def test_a_context_that_verifies_nothing_is_learned_by_address():
+    """An SSLContext with CERT_NONE verifies nothing, so no name is guessed."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    pve, _ = _named_client(context)
+
+    assert await pve.learn_hosts_from_cluster() == ["192.0.2.2"]
+
+
+@pytest.mark.asyncio
+async def test_a_host_the_caller_added_is_replaced_by_the_cluster():
+    """The cluster's list replaces hosts from learn_hosts() as well, as documented."""
+    pve, session = _client_with_session()
+    pve.learn_hosts(["198.51.100.12"])
+    session.request.return_value.__aenter__.return_value = _cluster_answer(
+        {"name": "pve2", "ip": "192.0.2.2"}
+    )
+
+    assert await pve.learn_hosts_from_cluster() == ["192.0.2.2"]
+
+
+@pytest.mark.asyncio
 async def test_an_unverified_cluster_is_learned_by_address():
     """Without verification no name is guessed: the address is what Proxmox gives."""
     pve, _ = _named_client(False)
