@@ -9,11 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `learn_hosts_from_cluster()` replaces the hosts it learned before when `cluster/status` names a node, so a node that left is forgotten, and keeps them when the answer names none or can't be read. It returns the hosts besides the configured one, for a caller to store and pass to `learn_hosts()` at its next start. With certificate verification on and the configured host given by name, every node is tried as `<node>.<domain>` before its address (#PR)
+- `learn_hosts_from_cluster()` replaces the hosts it learned before when `cluster/status` names a node, so a node that left is forgotten, and keeps them when the answer names none or can't be read. It returns the hosts besides the configured one, for a caller to store and pass to `learn_hosts()` at its next start. With certificate verification on and the configured host given by name, every node is tried as `<node>.<domain>` before its address (#101)
 
 ### Fixed
 
-- A login answer without a ticket raises `ProxmoxResponseError` instead of a bare `KeyError` or `TypeError`, and a capability category Proxmox adds later no longer fails the login (#PR)
+- A login answer without a ticket raises `ProxmoxResponseError` instead of a bare `KeyError` or `TypeError`, and a capability category Proxmox adds later no longer fails the login (#101)
 
 ## [0.3.0] - 2026-12-28
 
