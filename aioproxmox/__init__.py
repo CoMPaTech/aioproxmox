@@ -3,7 +3,9 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import fields
 from functools import partial
+import ipaddress
 import logging
 import ssl
 import time
@@ -80,6 +82,52 @@ def _normalize_host(host: str) -> str:
         # Bare IPv6 address such as "2001:db8::1" or "::1"
         return f"[{host}]"
     return host
+
+
+_CAPABILITIES = frozenset(f.name for f in fields(PVECapabilities))
+
+
+def _ticket_data(answer: Any) -> dict[str, Any]:
+    """The `data` of an `access/ticket` answer, which must carry a ticket.
+
+    A 200 without one - a proxy's own JSON, or a Proxmox that changed - is
+    raised as the answer it is, not as the `KeyError` or `TypeError` that
+    reading it would give. The body is left out: it may hold a ticket.
+    """
+    data = answer.get("data") if isinstance(answer, dict) else None
+    if not isinstance(data, dict) or not all(
+        isinstance(data.get(key), str) for key in ("ticket", "CSRFPreventionToken")
+    ):
+        raise ProxmoxResponseError(200, "No ticket in the answer", "access/ticket")
+    return data
+
+
+def _capabilities(cap: Any) -> PVECapabilities:
+    """The capabilities a login answer lists, those the model knows.
+
+    A category Proxmox adds later is left out rather than failing the login.
+    """
+    if not isinstance(cap, dict):
+        return PVECapabilities()
+    return PVECapabilities(
+        **{
+            key: value
+            for key, value in cap.items()
+            if key in _CAPABILITIES and isinstance(value, dict)
+        }
+    )
+
+
+def _domain_of(host: str) -> str | None:
+    """The domain of a host given by name, or None for an address."""
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        pass
+    else:
+        return None
+    _, dot, domain = host.partition(".")
+    return domain.lower() if dot and domain else None
 
 
 def _repeatable(method: str, err: ProxmoxConnectionError) -> bool:
@@ -202,15 +250,14 @@ class ProxmoxHTTPAuth(ProxmoxHTTPAuthBase):
                 raise ProxmoxAPIError(
                     response.status, await response.text(), "access/ticket"
                 )
-            res_json = await _read_json(response, "access/ticket")
-            response_data = res_json["data"]
+            response_data = _ticket_data(await _read_json(response, "access/ticket"))
 
             self.birth_time = time.monotonic()
             self.pve_auth_ticket = response_data["ticket"]
             self.csrf_prevention_token = response_data["CSRFPreventionToken"]
 
             if "cap" in response_data:
-                self.capabilities = PVECapabilities(**response_data["cap"])
+                self.capabilities = _capabilities(response_data["cap"])
 
             # Secondary step if Two Factor Challenge is detected
             if response_data.get("NeedTFA") is not None:
@@ -235,11 +282,14 @@ class ProxmoxHTTPAuth(ProxmoxHTTPAuthBase):
                             otpresp.status, await otpresp.text(), "access/ticket"
                         )
                     otp_json = await _read_json(otpresp, "access/ticket")
-                    otpresp_data = otp_json.get("data")
+                    otpresp_data = (
+                        otp_json.get("data") if isinstance(otp_json, dict) else None
+                    )
                 if not otpresp_data:
                     raise ProxmoxAuthError(
                         "Couldn't authenticate user: missing Two Factor Authentication (TFA)"
                     )
+                otpresp_data = _ticket_data({"data": otpresp_data})
 
                 self.birth_time = time.monotonic()
                 self.pve_auth_ticket = otpresp_data["ticket"]
@@ -478,16 +528,45 @@ class ProxmoxVE:
             kept.append(current)
         self._hosts, self._host_index = kept, kept.index(current)
 
-    async def learn_hosts_from_cluster(self) -> None:
-        """Ask the cluster where else the API answers and remember it."""
+    async def learn_hosts_from_cluster(self) -> list[str] | None:
+        """Ask the cluster where else the API answers and remember it.
+
+        The nodes `cluster/status` names, other than the one that answered,
+        replace the hosts learned before, as `learn_hosts(replace=True)`
+        does: a node that left the cluster is forgotten. An answer that
+        names no node, or a read that fails, is no sign that one left, and
+        leaves the list as it is.
+
+        With certificate verification on and the configured host given by
+        name, every node is tried by its name in that domain first -
+        `pve2.example.com` next to `pve1.example.com` - and by its address
+        after that: a certificate rarely names an address, so a node asked
+        by its address would be refused before it could answer.
+
+        Returns the hosts besides the configured one, for a caller to keep
+        and hand to `learn_hosts()` at its next start, when the configured
+        host may be the one that is down; None when the answer named no
+        node or could not be read, and the list was left as it is.
+        """
         try:
             status = await self.cluster.status()
         except ProxmoxError as err:
             _LOGGER.debug("Could not read cluster/status to learn hosts: %s", err)
-            return
-        self.learn_hosts(
-            [node.ip for node in status.nodes if node.ip and not node.local]
-        )
+            return None
+        if not status.nodes:
+            _LOGGER.debug("cluster/status named no nodes; keeping the hosts known")
+            return None
+        domain = None if self.verify_ssl is False else _domain_of(self._hosts[0])
+        hosts: list[str] = []
+        for node in status.nodes:
+            if node.local:
+                continue
+            if domain and node.name:
+                hosts.append(f"{node.name}.{domain}")
+            if node.ip:
+                hosts.append(node.ip)
+        self.learn_hosts(hosts, replace=True)
+        return list(self.hosts[1:])
 
     @property
     def host(self) -> str:
