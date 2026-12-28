@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from aioproxmox.model import pve
 from script.routes import INDIRECT, Route, collect
 
 SCHEMA = Path(__file__).parent.parent / "schema" / "pve_api.json"
@@ -115,3 +116,18 @@ def test_a_command_proxmox_does_not_know_is_caught() -> None:
     route = Route("POST", "nodes/{node}/status", {"command"}, 0, {"command": "restart"})
     assert unaccepted(route) == ["command='restart'"]
     assert any(route.values for route in ROUTES), "no fixed value was read at all"
+
+
+@pytest.mark.parametrize(
+    ("enum", "parameter"),
+    [("RRDTimeframe", "timeframe"), ("RRDConsolidation", "cf")],
+)
+def test_rrddata_enums_match_the_schema(enum: str, parameter: str) -> None:
+    """`rrddata()` builds its params in a variable, which `collect()` can't see.
+
+    So check the enums it sends against what Proxmox accepts directly. Guest
+    rrddata doesn't take `decade`; don't reuse RRDTimeframe there as it is.
+    """
+    sent = {member.value for member in getattr(pve, enum)}
+    accepted = set(API["/nodes/{node}/rrddata"]["GET"]["enums"][parameter])
+    assert sent == accepted

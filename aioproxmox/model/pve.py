@@ -738,8 +738,9 @@ class NodeRRDRow:  # pylint: disable=too-many-instance-attributes
     swaptotal: float | None = None
     rootused: float | None = None
     roottotal: float | None = None
-    # Bytes per second over the interval, all host interfaces; a rate, not
-    # a counter
+    # Bytes per second over the interval, summed over the node's physical
+    # interfaces (pvestatd skips bridges, bonds, VLANs, taps and veths, so
+    # traffic between guests on a bridge isn't in it); a rate, not a counter
     netin: float | None = None
     netout: float | None = None
     # Pressure stall information: percent of time stalled, 10 s average
@@ -775,7 +776,12 @@ class NodeRRDData:
 
     @property
     def latest(self) -> NodeRRDRow | None:
-        """The newest row, or None when there is none."""
+        """The newest row, or None when there is none.
+
+        Proxmox keeps a newest row that has only some of its values, so a
+        field can be None here while the row before has it; read back
+        through `rows` for the last value there is.
+        """
         return self.rows[-1] if self.rows else None
 
     @classmethod
