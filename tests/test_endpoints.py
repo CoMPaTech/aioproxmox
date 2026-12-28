@@ -13,6 +13,8 @@ from aioproxmox.endpoints import (
 )
 from aioproxmox.exceptions import (
     ProxmoxAPIError,
+    ProxmoxAuthError,
+    ProxmoxConnectionError,
     ProxmoxNodeUnreachableError,
     ProxmoxTimeoutError,
     ResourceNotFoundError,
@@ -364,6 +366,38 @@ async def test_lxc_current_missing_node_exception():
         await endpoint.current()
 
 
+@pytest.mark.parametrize("endpoint_class", [QemuStatusEndpoint, LXCStatusEndpoint])
+@pytest.mark.parametrize(
+    "error",
+    [
+        ProxmoxAuthError("Couldn't authenticate: Code 401"),
+        ProxmoxConnectionError("Error connecting"),
+        ProxmoxTimeoutError("Timeout connecting"),
+        ProxmoxAPIError(500, "Internal error", "cluster/resources"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_current_keeps_the_error_of_the_fallback_fetch(
+    endpoint_class: type[QemuStatusEndpoint | LXCStatusEndpoint],
+    error: Exception,
+):
+    """A failed fetch of the resource map is raised as it is, not as not found.
+
+    The caller acts on the type: refused credentials need reauth, a host
+    that went away is retried. Neither means the guest is gone.
+    """
+    client = MagicMock()
+    client.cluster_resources = None
+    client.cluster.resources = AsyncMock(side_effect=error)
+
+    endpoint = endpoint_class(client, "pve-01", 101)
+    with pytest.raises(type(error)) as raised:
+        await endpoint.current()
+
+    assert raised.value is error
+    client.request.assert_not_called()
+
+
 @pytest.mark.asyncio
 async def test_access_permissions():
     """Test permission map endpoint."""
@@ -387,7 +421,7 @@ async def test_access_permissions_for_path():
     perms = await endpoint.permissions(path="/vms/101")
 
     client.request.assert_called_once_with(
-        "GET", "access/permissions", params={"path": "/vms/101"}
+        "GET", "access/permissions", params={"path": "/vms/101"}, timeout=None
     )
     # NoAccess on /vms/101 yields an empty response
     assert perms.has_vm_permission(101, "VM.PowerMgmt") is False

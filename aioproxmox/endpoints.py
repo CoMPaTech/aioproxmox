@@ -1,6 +1,7 @@
 """Helper endpoints for compatibility."""
 
 import logging
+import time
 from typing import Any, cast
 
 from .exceptions import ProxmoxAPIError, ProxmoxError, ResourceNotFoundError
@@ -8,6 +9,7 @@ from .helpers import pve_cluster_cache, pve_find_node_in_cache
 from .model import PVEPermissions
 from .model.pve import (
     ClusterResourcesCollection,
+    ClusterStatus,
     ContainerResource,
     LXCStatus,
     NodeAptUpdate,
@@ -200,13 +202,10 @@ class QemuStatusEndpoint:
                 "VMID %d not found in internal cache. Executing single fallback cluster fetch.",
                 self.vmid,
             )
-            try:
-                await self.client.cluster.resources()
-                node = pve_find_node_in_cache(self.client.cluster_resources, self.vmid)
-            except Exception as err:
-                raise ResourceNotFoundError(
-                    f"Failed to fetch resource map while tracking VMID {self.vmid}"
-                ) from err
+            # A failed fetch is raised as it is: refused credentials or a host
+            # that went away are not a guest that doesn't exist.
+            await self.client.cluster.resources()
+            node = pve_find_node_in_cache(self.client.cluster_resources, self.vmid)
 
             if not node:
                 raise ResourceNotFoundError(
@@ -295,13 +294,10 @@ class LXCStatusEndpoint:
                 "VMID %d not found in internal cache. Executing single fallback cluster fetch.",
                 self.vmid,
             )
-            try:
-                await self.client.cluster.resources()
-                node = pve_find_node_in_cache(self.client.cluster_resources, self.vmid)
-            except Exception as err:
-                raise ResourceNotFoundError(
-                    f"Failed to fetch resource map while tracking VMID {self.vmid}"
-                ) from err
+            # A failed fetch is raised as it is: refused credentials or a host
+            # that went away are not a guest that doesn't exist.
+            await self.client.cluster.resources()
+            node = pve_find_node_in_cache(self.client.cluster_resources, self.vmid)
 
             if not node:
                 raise ResourceNotFoundError(
@@ -341,6 +337,8 @@ class LXCStatusEndpoint:
     reboot = lxc_action("reboot")
     # Proxmox has no `restart` command for a guest; see QemuStatusEndpoint.
     restart = lxc_action("reboot")
+    # A clean shutdown, where `stop` cuts the container off at once
+    shutdown = lxc_action("shutdown")
     stop = lxc_action("stop")
 
 
@@ -355,6 +353,22 @@ class LXCEndpoint:
         self.status = LXCStatusEndpoint(client, node, vmid)
 
 
+def _permission_map(raw: Any) -> dict[str, dict[str, int]]:
+    """Check that `access/permissions` answered with a map of paths.
+
+    Anything else would surface as a bare `AttributeError` - and the client
+    reads the permissions before other requests once they are old, so it
+    would surface there too.
+    """
+    if not isinstance(raw, dict) or not all(
+        isinstance(privileges, dict) for privileges in raw.values()
+    ):
+        raise ProxmoxError(
+            f"Expected a map of paths from access/permissions, got {type(raw).__name__}"
+        )
+    return raw
+
+
 class AccessEndpoint:
     """Access endpoint."""
 
@@ -362,22 +376,40 @@ class AccessEndpoint:
         """Endpoint initialisation."""
         self.client = client
 
-    async def permissions(self, path: str | None = None) -> PVEPermissions:
+    async def permissions(
+        self, path: str | None = None, timeout: float | None = None
+    ) -> PVEPermissions:
         """Fetch effective ACL permissions for the active session.
 
         Without ``path`` the whole tree is fetched and cached on the client.
         With ``path`` only that path is resolved, which also reflects a NoAccess
         ACL the whole-tree response cannot show; the result is not cached and
         only answers for that exact path.
+
+        `timeout` limits each attempt, as `request()` takes it. When
+        two whole-tree reads overlap, the one that started last is kept,
+        whichever finishes first.
         """
         if path is not None:
             raw = await self.client.request(
-                "GET", "access/permissions", params={"path": path}
+                "GET", "access/permissions", params={"path": path}, timeout=timeout
             )
-            return PVEPermissions.from_api_response(raw, scope=path)
+            return PVEPermissions.from_api_response(_permission_map(raw), scope=path)
 
-        raw = await self.client.request("GET", "access/permissions")
+        started = time.monotonic()
+        raw = _permission_map(
+            await self.client.request("GET", "access/permissions", timeout=timeout)
+        )
+        taken_at = getattr(self.client, "permissions_taken_at", None)
+        if isinstance(taken_at, float) and started < taken_at:
+            # A read that started later finished first; keep its answer.
+            return cast(PVEPermissions, self.client.permissions)
         self.client.permissions = PVEPermissions.from_api_response(raw)
+        # From here on the client reads them again once they are old: counted
+        # from when this read finished, so a slow one isn't stale on arrival.
+        # Which read wins is still decided by when it started.
+        self.client.permissions_read_at = time.monotonic()
+        self.client.permissions_taken_at = started
 
         return cast(PVEPermissions, self.client.permissions)
 
@@ -474,18 +506,15 @@ class ClusterEndpoint:
         """Endpoint initialisation."""
         self.client = client
 
-    async def status(self) -> list[dict[str, Any]]:
+    async def status(self) -> ClusterStatus:
         """Fetch `cluster/status`: the cluster entry and one entry per node.
 
-        Each node entry carries the address it joined the cluster on (`ip`)
-        and whether it is the node answering (`local`) - what `learn_hosts()`
+        Each node carries the address it joined the cluster on (`ip`) and
+        whether it is the node answering (`local`) - what `learn_hosts()`
         uses to know where else the API answers.
         """
-        raw = await self.client.request("GET", "cluster/status")
-        return (
-            [entry for entry in raw if isinstance(entry, dict)]
-            if isinstance(raw, list)
-            else []
+        return ClusterStatus.from_api(
+            await self.client.request("GET", "cluster/status")
         )
 
     async def resources(self) -> ClusterResourcesCollection:
