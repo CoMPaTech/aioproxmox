@@ -202,13 +202,10 @@ class QemuStatusEndpoint:
                 "VMID %d not found in internal cache. Executing single fallback cluster fetch.",
                 self.vmid,
             )
-            try:
-                await self.client.cluster.resources()
-                node = pve_find_node_in_cache(self.client.cluster_resources, self.vmid)
-            except Exception as err:
-                raise ResourceNotFoundError(
-                    f"Failed to fetch resource map while tracking VMID {self.vmid}"
-                ) from err
+            # A failed fetch is raised as it is: refused credentials or a host
+            # that went away are not a guest that doesn't exist.
+            await self.client.cluster.resources()
+            node = pve_find_node_in_cache(self.client.cluster_resources, self.vmid)
 
             if not node:
                 raise ResourceNotFoundError(
@@ -297,13 +294,10 @@ class LXCStatusEndpoint:
                 "VMID %d not found in internal cache. Executing single fallback cluster fetch.",
                 self.vmid,
             )
-            try:
-                await self.client.cluster.resources()
-                node = pve_find_node_in_cache(self.client.cluster_resources, self.vmid)
-            except Exception as err:
-                raise ResourceNotFoundError(
-                    f"Failed to fetch resource map while tracking VMID {self.vmid}"
-                ) from err
+            # A failed fetch is raised as it is: refused credentials or a host
+            # that went away are not a guest that doesn't exist.
+            await self.client.cluster.resources()
+            node = pve_find_node_in_cache(self.client.cluster_resources, self.vmid)
 
             if not node:
                 raise ResourceNotFoundError(
