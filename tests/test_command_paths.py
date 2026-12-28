@@ -63,3 +63,16 @@ async def test_a_guest_is_rebooted_not_restarted():
     mock_client.request.assert_called_with(
         "POST", "nodes/pve-01/lxc/100/status/reboot", json_data={}
     )
+
+
+@pytest.mark.asyncio
+async def test_a_container_is_shut_down_cleanly():
+    """A container takes `shutdown` as well as `stop`, like a VM does."""
+    node, mock_client = _node()
+
+    task = await node.lxc(100).status.shutdown()
+
+    mock_client.request.assert_called_with(
+        "POST", "nodes/pve-01/lxc/100/status/shutdown", json_data={}
+    )
+    assert task == "UPID:pve-01:0001:0001:1:x::root@pam:"
