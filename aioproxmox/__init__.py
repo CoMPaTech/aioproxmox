@@ -11,7 +11,12 @@ from typing import Any
 
 import aiohttp
 
-from .const import DEFAULT_PVE_PORT, PERMISSIONS_MAX_AGE, PROBE_TIMEOUT
+from .const import (
+    DEFAULT_PVE_PORT,
+    PERMISSIONS_MAX_AGE,
+    PERMISSIONS_REFRESH_TIMEOUT,
+    PROBE_TIMEOUT,
+)
 from .endpoints import AccessEndpoint, ClusterEndpoint, NodeEndpoint
 from .exceptions import (
     ProxmoxAPIError,
@@ -632,8 +637,11 @@ class ProxmoxVE:
 
         `timeout` is the request's own: the wait for another request that is
         reading them and the read - with its retry on another node, if it
-        moves - take no longer together. A wait that leaves no time leaves
-        the permissions as they are for this request.
+        moves - take no longer together. Without one, on the request or the
+        client, they get `PERMISSIONS_REFRESH_TIMEOUT`: every request waits
+        for the lock, so a read that stalls must not hold them all. A wait
+        that leaves no time leaves the permissions as they are for this
+        request.
 
         A login that is refused or a host that is gone is raised: the
         request that triggered this would run into it as well. A read that
@@ -644,12 +652,11 @@ class ProxmoxVE:
         """
         if not self._permissions_stale():
             return
-        limit = timeout or self.timeout or None
-        loop = asyncio.get_running_loop()
+        limit = timeout or self.timeout or PERMISSIONS_REFRESH_TIMEOUT
         # One deadline for the wait and the read: `timeout` bounds one
         # attempt, and a move to another node with the retry there would
         # add to it, as would a read started after a long wait.
-        deadline = None if limit is None else loop.time() + limit
+        deadline = asyncio.get_running_loop().time() + limit
         try:
             async with asyncio.timeout_at(deadline):
                 await self._permissions_lock.acquire()

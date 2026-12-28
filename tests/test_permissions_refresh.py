@@ -439,6 +439,42 @@ async def test_a_wait_for_the_refresh_counts_towards_the_request_timeout():
 
 
 @pytest.mark.asyncio
+async def test_a_refresh_without_any_timeout_still_ends(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A stalled read on a client without a timeout doesn't hold every request."""
+    monkeypatch.setattr("aioproxmox.PERMISSIONS_REFRESH_TIMEOUT", 0.1)
+    pve, session = _client(permissions_max_age=60, timeout=0)
+    paths: list[str] = []
+
+    def request(method: str, url: str, **_: Any) -> AsyncMock:
+        path = url.split("/api2/json/", 1)[1]
+        paths.append(path)
+        first = len(paths) == 1
+
+        async def enter(*_: Any) -> AsyncMock:
+            if path == "access/permissions" and not first:
+                await asyncio.Event().wait()  # Never answers
+            return _response(200, GRANTED if first else [])
+
+        context = AsyncMock()
+        context.__aenter__.side_effect = enter
+        return context
+
+    session.request.side_effect = request
+    before = await pve.access.permissions()
+    _age(pve, 61)
+
+    await asyncio.wait_for(
+        asyncio.gather(pve.request("GET", "nodes"), pve.request("GET", "nodes")),
+        timeout=1,
+    )
+
+    assert pve.permissions is before
+    assert paths.count("nodes") == 2
+
+
+@pytest.mark.asyncio
 async def test_permissions_count_as_read_when_the_read_finishes(
     monkeypatch: pytest.MonkeyPatch,
 ):
