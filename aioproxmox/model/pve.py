@@ -725,6 +725,8 @@ class NodeRRDRow:  # pylint: disable=too-many-instance-attributes
     time: int
     # Fraction of all CPUs, 0 to 1
     cpu: float | None = None
+    # The CPU count, read as a float like every value here: rows are an
+    # interval's average or peak, as RRD sums them up
     maxcpu: float | None = None
     # Fraction of time waiting for I/O, 0 to 1
     iowait: float | None = None
