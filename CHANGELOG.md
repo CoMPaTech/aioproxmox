@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `cluster.status()` returns a `ClusterStatus` model instead of a list of dicts: `cluster` holds the cluster entry (`None` on a standalone node) and `nodes` one `ClusterStatusNode` per node, with `local`, `online` and `quorate` as booleans. Entries of an unknown type, or that can't be read, are logged and left out (#92)
+- Tooling: prek, ruff hook, pymarkdown, mypy, pylint, shellcheck (#99)
 
 ### Fixed
 
