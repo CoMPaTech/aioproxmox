@@ -521,7 +521,10 @@ class NodeEndpoint:
     async def disks(self) -> NodeDisks:
         """Fetch the node's disks with their SMART health and wearout.
 
-        Partitions are left out. Needs `Sys.Audit` on the node.
+        Partitions are left out. Proxmox asks every disk for its SMART
+        data on each call, which makes it slower than most reads (0.1 to
+        0.25 s more for four disks on a test node), so poll it on a slow
+        cadence. Needs `Sys.Audit` on the node.
         """
         raw = await self.client.request("GET", f"nodes/{self.node}/disks/list")
         if not isinstance(raw, list):

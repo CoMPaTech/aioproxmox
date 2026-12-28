@@ -538,7 +538,7 @@ def _disk_number(value: Any) -> int | None:
         return None
     if isinstance(value, int):
         return value
-    if isinstance(value, str) and value.strip().isdigit():
+    if isinstance(value, str) and value.strip().isdecimal():
         return int(value)
     return None
 
@@ -558,7 +558,7 @@ class NodeDisk:
     `wearout`, `rpm` and `by_id_link`, but PVE 9 sends them.
 
     Two disks can share `wwn` and `by_id_link`: cheap SSDs of one model
-    report the same WWN, and the by-id link is built from it. `serial` is
+    report the same WWN, and the by-id link can be built from it. `serial` is
     what tells such disks apart, and `devpath` can change at a reboot.
     """
 

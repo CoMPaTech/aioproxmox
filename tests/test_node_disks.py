@@ -48,12 +48,10 @@ async def test_real_answer(
     )
     assert (ssd.type, ssd.wearout, ssd.rpm, ssd.vendor) == (DiskType.SSD, 100, 0, "ATA")
     # A hard disk has no wearout, and its rpm comes as a string
-    assert (hdd.type, hdd.wearout, hdd.rpm, hdd.gpt) == (
-        DiskType.HDD,
-        None,
-        5400,
-        False,
-    )
+    assert (hdd.type, hdd.wearout, hdd.rpm) == (DiskType.HDD, None, 5400)
+    # A bool, not the 0/1 Proxmox sends
+    assert hdd.gpt is False
+    assert nvme.gpt is True
     assert hdd.used == "LVM"
     # Two SSDs of one model share WWN and by-id link; the serial tells them apart
     assert (ssd.wwn, ssd.by_id_link) == (ssd2.wwn, ssd2.by_id_link)
@@ -76,6 +74,8 @@ async def test_answer_that_is_not_a_list(answer: Any):
         (" 5400 ", 5400),
         (0, 0),
         ("N/A", None),
+        # isdigit() is true for it, but int() can't read it
+        ("²", None),
         ("", None),
         (None, None),
         (True, None),
@@ -96,7 +96,7 @@ def test_minimal_entry_gets_defaults():
 
     assert disk == NodeDisk(devpath="/dev/sdz")
     assert disk.type is DiskType.UNKNOWN
-    assert not disk.gpt
+    assert disk.gpt is False
 
 
 def test_text_is_trimmed_and_empty_is_none():
