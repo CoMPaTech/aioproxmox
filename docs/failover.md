@@ -10,7 +10,9 @@ this client keeps a list of the others and moves when it has to.
 `learn_hosts_from_cluster()` reads `cluster/status` and remembers the
 address every node joined the cluster on, the node that answered left out.
 It returns the hosts it now knows besides the configured one, for a caller
-to store. `learn_hosts()` takes addresses from anywhere else: what a
+to store. A caller that reads `cluster.status()` itself - for
+`status.local`, the node that answered - passes that answer in, and the
+hosts are learned from it without a second read. `learn_hosts()` takes addresses from anywhere else: what a
 consumer stored from an earlier session, so it has somewhere to go when
 the configured host is the one that is down at the start, or one the user
 typed. The next successful `learn_hosts_from_cluster()` replaces those as

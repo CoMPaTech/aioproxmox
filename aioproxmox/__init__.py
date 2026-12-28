@@ -31,7 +31,7 @@ from .exceptions import (
     ProxmoxTimeoutError,
 )
 from .model import PVECapabilities, PVEPermissions
-from .model.pve import ClusterCache, ClusterResourcesCollection
+from .model.pve import ClusterCache, ClusterResourcesCollection, ClusterStatus
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -528,8 +528,14 @@ class ProxmoxVE:
             kept.append(current)
         self._hosts, self._host_index = kept, kept.index(current)
 
-    async def learn_hosts_from_cluster(self) -> list[str] | None:
+    async def learn_hosts_from_cluster(
+        self, status: ClusterStatus | None = None
+    ) -> list[str] | None:
         """Ask the cluster where else the API answers and remember it.
+
+        Pass `status` when you have just read `cluster.status()` yourself,
+        say for `status.local`, the node that answered: the hosts are then
+        learned from that answer, without reading `cluster/status` again.
 
         The nodes `cluster/status` names, other than the one that answered,
         replace the hosts learned before, as `learn_hosts(replace=True)`
@@ -551,11 +557,12 @@ class ProxmoxVE:
         host may be the one that is down; None when the answer named no
         node or could not be read, and the list was left as it is.
         """
-        try:
-            status = await self.cluster.status()
-        except ProxmoxError as err:
-            _LOGGER.debug("Could not read cluster/status to learn hosts: %s", err)
-            return None
+        if status is None:
+            try:
+                status = await self.cluster.status()
+            except ProxmoxError as err:
+                _LOGGER.debug("Could not read cluster/status to learn hosts: %s", err)
+                return None
         if not status.nodes:
             _LOGGER.debug("cluster/status named no nodes; keeping the hosts known")
             return None

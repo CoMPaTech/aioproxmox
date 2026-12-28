@@ -113,9 +113,15 @@ async def main() -> None:
         started_vm: int | None = None
         started_lxc: int | None = None
 
-        await pve.learn_hosts_from_cluster()
+        # One read for both the local node and the hosts (0.3.1).
+        status = await pve.cluster.status()
+        await pve.learn_hosts_from_cluster(status)
         call_time("Learn hosts")
-        _LOGGER.warning("Hosts known for failover: %s", ", ".join(pve.hosts))
+        _LOGGER.warning(
+            "Answered by %s; hosts known for failover: %s",
+            status.local.name if status.local else "no local node",
+            ", ".join(pve.hosts),
+        )
         # The failover probe (access/ticket, without credentials) must
         # accept every node that is up. Asked directly rather than through
         # failover(): that returns False both when the current host answers

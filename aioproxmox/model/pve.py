@@ -854,6 +854,11 @@ class ClusterStatus:
     cluster: ClusterStatusCluster | None = None
     nodes: list[ClusterStatusNode] = field(default_factory=list)
 
+    @property
+    def local(self) -> ClusterStatusNode | None:
+        """The node that answered, or None when no entry says it is."""
+        return next((node for node in self.nodes if node.local), None)
+
     @classmethod
     def from_api(cls, raw: Any) -> Self:
         """Sort the entries by their `type`, skipping what isn't one."""
