@@ -199,12 +199,29 @@ def test_starting_or_stopping_all_guests_needs_the_root(action: str) -> None:
         ("/", ("VM.PowerMgmt",), False)
     ]
     # An empty or blank list names no guest, so it counts as not passed.
-    none: tuple[object, ...] = ("", " , ", [], None, [None], True, 1.5)
+    none: tuple[object, ...] = (
+        "",
+        " , ",
+        "\x00",
+        "\x00\x00",
+        [],
+        None,
+        [None],
+        True,
+        1.5,
+    )
     for vms in none:
         assert _routes(required_privileges("POST", route, params={"vms": vms})) == [
             ("/", ("VM.PowerMgmt",), False)
         ]
-    some: tuple[str | int | list[int], ...] = ("101,102", "101 102", 101, [101, 102])
+    some: tuple[str | int | list[int], ...] = (
+        "101,102",
+        "101 102",
+        "101\x00102",
+        "\x00101",
+        101,
+        [101, 102],
+    )
     for listed in some:
         assert _routes(required_privileges("POST", route, params={"vms": listed})) == [
             ("/", ("VM.PowerMgmt",), False),

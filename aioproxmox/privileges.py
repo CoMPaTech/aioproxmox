@@ -89,13 +89,11 @@ def _check(entry: tuple[tuple[str, tuple[str, ...], bool], ...]) -> Check:
     )
 
 
-def _entry(
-    route: tuple[str, str], params: Mapping[str, Any] | None
-) -> tuple[tuple[str, tuple[str, ...], bool], ...] | None:
-    """Return the entry for a route, the hand-written one where there is one."""
-    if (text := TEXT_CHECKS.get(route)) is not None:
-        return text(params or {})
-    return CHECKS.get(route)
+def _lookup(route: tuple[str, str], params: Mapping[str, Any] | None) -> Check | None:
+    """Return the check for a route, the hand-written one where there is one."""
+    text = TEXT_CHECKS.get(route)
+    entry = text(params or {}) if text is not None else CHECKS.get(route)
+    return _check(entry) if entry else None
 
 
 # Every route either map knows, generated ones first.
@@ -124,8 +122,7 @@ def required_privileges(
     `Datastore.AllocateSpace` on the storage); for a route outside the map,
     the schema in `schema/pve_api.json` is the place to ask.
     """
-    entry = _entry((method.upper(), path.strip("/")), params)
-    return _check(entry) if entry else None
+    return _lookup((method.upper(), path.strip("/")), params)
 
 
 def privileges_for(
@@ -172,8 +169,6 @@ def privileges_for(
                 if name in values and str(values[name]) != part:
                     msg = f"{name}={values[name]!r} contradicts the path {path!r}"
                     raise ValueError(msg)
-            entry = _entry((known_method, template), params)
-            if not entry:
-                return None
-            return _check(entry).substitute(**{**values, **carried})
+            check = _lookup((known_method, template), params)
+            return check.substitute(**{**values, **carried}) if check else None
     return None

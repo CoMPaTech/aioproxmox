@@ -50,12 +50,17 @@ def _is_set(params: Mapping[str, Any], name: str) -> bool:
 def _lists_guests(params: Mapping[str, Any]) -> bool:
     """Return whether `vms` names at least one guest.
 
-    Proxmox splits the list on commas, semicolons and whitespace, so an
-    empty or blank value names none and counts as not passed. A value
-    that is neither text, a guest ID nor a list of them names none either.
+    Read as pve-common's `split_list` reads it: a value with a NUL in it
+    is split on NUL alone (Perl's split drops the empty fields at the end,
+    so a NUL-only value names none), any other on commas, semicolons and
+    whitespace. So an empty or blank value names none and counts as not
+    passed. A value that is neither text, a guest ID nor a list of them
+    names none either.
     """
     value = params.get("vms")
     if isinstance(value, str):
+        if "\x00" in value:
+            return any(value.split("\x00"))
         return any(re.split(r"[\s,;]+", value))
     if type(value) is int:
         return True
