@@ -1,0 +1,338 @@
+{
+  "data": {
+    "health": "PASSED",
+    "type": "ata",
+    "attributes": [
+      {
+        "raw": "0",
+        "normalized": 100,
+        "value": 100,
+        "id": "  1",
+        "threshold": 50,
+        "flags": "-O--CK",
+        "name": "Raw_Read_Error_Rate",
+        "fail": "-",
+        "worst": 100
+      },
+      {
+        "normalized": 100,
+        "raw": "0",
+        "value": 100,
+        "id": "  5",
+        "threshold": 50,
+        "flags": "-O--CK",
+        "name": "Reallocated_Sector_Ct",
+        "worst": 100,
+        "fail": "-"
+      },
+      {
+        "value": 100,
+        "raw": "16773",
+        "normalized": 100,
+        "id": "  9",
+        "threshold": 50,
+        "flags": "-O--CK",
+        "name": "Power_On_Hours",
+        "fail": "-",
+        "worst": 100
+      },
+      {
+        "worst": 100,
+        "fail": "-",
+        "name": "Power_Cycle_Count",
+        "flags": "-O--CK",
+        "threshold": 50,
+        "id": " 12",
+        "raw": "19",
+        "normalized": 100,
+        "value": 100
+      },
+      {
+        "threshold": 50,
+        "id": "160",
+        "value": 100,
+        "raw": "0",
+        "normalized": 100,
+        "worst": 100,
+        "fail": "-",
+        "name": "Unknown_Attribute",
+        "flags": "-O--CK"
+      },
+      {
+        "id": "161",
+        "normalized": 100,
+        "raw": "100",
+        "value": 100,
+        "threshold": 50,
+        "flags": "PO--CK",
+        "fail": "-",
+        "worst": 100,
+        "name": "Unknown_Attribute"
+      },
+      {
+        "flags": "-O--CK",
+        "fail": "-",
+        "worst": 100,
+        "name": "Unknown_Attribute",
+        "id": "163",
+        "raw": "6",
+        "value": 100,
+        "normalized": 100,
+        "threshold": 50
+      },
+      {
+        "flags": "-O--CK",
+        "name": "Unknown_Attribute",
+        "worst": 100,
+        "fail": "-",
+        "raw": "3022",
+        "normalized": 100,
+        "value": 100,
+        "id": "164",
+        "threshold": 50
+      },
+      {
+        "normalized": 100,
+        "raw": "19",
+        "value": 100,
+        "id": "165",
+        "threshold": 50,
+        "flags": "-O--CK",
+        "name": "Unknown_Attribute",
+        "worst": 100,
+        "fail": "-"
+      },
+      {
+        "flags": "-O--CK",
+        "worst": 100,
+        "fail": "-",
+        "name": "Unknown_Attribute",
+        "id": "166",
+        "normalized": 100,
+        "raw": "1",
+        "value": 100,
+        "threshold": 50
+      },
+      {
+        "threshold": 50,
+        "id": "167",
+        "raw": "13",
+        "normalized": 100,
+        "value": 100,
+        "worst": 100,
+        "fail": "-",
+        "name": "Unknown_Attribute",
+        "flags": "-O--CK"
+      },
+      {
+        "id": "168",
+        "value": 100,
+        "raw": "3808",
+        "normalized": 100,
+        "threshold": 50,
+        "flags": "-O--CK",
+        "worst": 100,
+        "fail": "-",
+        "name": "Unknown_Attribute"
+      },
+      {
+        "threshold": 50,
+        "raw": "100",
+        "normalized": 100,
+        "value": 100,
+        "id": "169",
+        "name": "Unknown_Attribute",
+        "worst": 100,
+        "fail": "-",
+        "flags": "-O--CK"
+      },
+      {
+        "raw": "0",
+        "normalized": 100,
+        "value": 100,
+        "id": "175",
+        "threshold": 50,
+        "flags": "-O--CK",
+        "name": "Program_Fail_Count_Chip",
+        "fail": "-",
+        "worst": 100
+      },
+      {
+        "raw": "0",
+        "value": 100,
+        "normalized": 100,
+        "id": "176",
+        "threshold": 50,
+        "flags": "-O--CK",
+        "name": "Erase_Fail_Count_Chip",
+        "worst": 100,
+        "fail": "-"
+      },
+      {
+        "fail": "-",
+        "worst": 100,
+        "name": "Wear_Leveling_Count",
+        "flags": "-O--CK",
+        "threshold": 50,
+        "id": "177",
+        "raw": "0",
+        "value": 100,
+        "normalized": 100
+      },
+      {
+        "worst": 100,
+        "fail": "-",
+        "name": "Used_Rsvd_Blk_Cnt_Chip",
+        "flags": "-O--CK",
+        "threshold": 50,
+        "id": "178",
+        "raw": "0",
+        "normalized": 100,
+        "value": 100
+      },
+      {
+        "name": "Program_Fail_Cnt_Total",
+        "fail": "-",
+        "worst": 100,
+        "flags": "-O--CK",
+        "threshold": 50,
+        "raw": "0",
+        "value": 100,
+        "normalized": 100,
+        "id": "181"
+      },
+      {
+        "flags": "-O--CK",
+        "name": "Erase_Fail_Count_Total",
+        "worst": 100,
+        "fail": "-",
+        "normalized": 100,
+        "raw": "0",
+        "value": 100,
+        "id": "182",
+        "threshold": 50
+      },
+      {
+        "threshold": 50,
+        "raw": "11",
+        "normalized": 100,
+        "value": 100,
+        "id": "192",
+        "name": "Power-Off_Retract_Count",
+        "worst": 100,
+        "fail": "-",
+        "flags": "-O--CK"
+      },
+      {
+        "threshold": 50,
+        "id": "194",
+        "raw": "40",
+        "value": 100,
+        "normalized": 100,
+        "worst": 100,
+        "fail": "-",
+        "name": "Temperature_Celsius",
+        "flags": "-O---K"
+      },
+      {
+        "value": 100,
+        "raw": "0",
+        "normalized": 100,
+        "id": "195",
+        "threshold": 50,
+        "flags": "-O--CK",
+        "name": "Hardware_ECC_Recovered",
+        "fail": "-",
+        "worst": 100
+      },
+      {
+        "threshold": 50,
+        "value": 100,
+        "raw": "0",
+        "normalized": 100,
+        "id": "196",
+        "name": "Reallocated_Event_Count",
+        "worst": 100,
+        "fail": "-",
+        "flags": "-O--CK"
+      },
+      {
+        "name": "Current_Pending_Sector",
+        "fail": "-",
+        "worst": 100,
+        "flags": "-O--CK",
+        "threshold": 50,
+        "value": 100,
+        "raw": "0",
+        "normalized": 100,
+        "id": "197"
+      },
+      {
+        "threshold": 50,
+        "raw": "0",
+        "normalized": 100,
+        "value": 100,
+        "id": "198",
+        "name": "Offline_Uncorrectable",
+        "fail": "-",
+        "worst": 100,
+        "flags": "-O--CK"
+      },
+      {
+        "threshold": 50,
+        "id": "199",
+        "value": 100,
+        "raw": "0",
+        "normalized": 100,
+        "fail": "-",
+        "worst": 100,
+        "name": "UDMA_CRC_Error_Count",
+        "flags": "-O--CK"
+      },
+      {
+        "raw": "100",
+        "value": 100,
+        "normalized": 100,
+        "id": "232",
+        "threshold": 50,
+        "flags": "-O--CK",
+        "name": "Available_Reservd_Space",
+        "worst": 100,
+        "fail": "-"
+      },
+      {
+        "flags": "----CK",
+        "fail": "-",
+        "worst": 100,
+        "name": "Total_LBAs_Written",
+        "id": "241",
+        "normalized": 100,
+        "raw": "125749",
+        "value": 100,
+        "threshold": 50
+      },
+      {
+        "flags": "----CK",
+        "name": "Total_LBAs_Read",
+        "worst": 100,
+        "fail": "-",
+        "value": 100,
+        "raw": "87518",
+        "normalized": 100,
+        "id": "242",
+        "threshold": 50
+      },
+      {
+        "raw": "54432",
+        "normalized": 100,
+        "value": 100,
+        "id": "245",
+        "threshold": 50,
+        "flags": "-O--CK",
+        "name": "Unknown_Attribute",
+        "worst": 100,
+        "fail": "-"
+      }
+    ]
+  }
+}

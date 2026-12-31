@@ -28,7 +28,9 @@ async def test_real_answer(
     with caplog.at_level(logging.WARNING):
         result = await NodeEndpoint(client, "pvex").disks()
 
-    client.request.assert_called_once_with("GET", "nodes/pvex/disks/list", timeout=None)
+    client.request.assert_called_once_with(
+        "GET", "nodes/pvex/disks/list", params={"skipsmart": False}, timeout=None
+    )
     assert not caplog.records
     nvme, ssd, hdd, ssd2 = result.disks
     assert nvme == NodeDisk(
@@ -129,7 +131,9 @@ async def test_timeout_is_passed_on():
 
     await NodeEndpoint(client, "pvex").disks(timeout=30)
 
-    client.request.assert_called_once_with("GET", "nodes/pvex/disks/list", timeout=30)
+    client.request.assert_called_once_with(
+        "GET", "nodes/pvex/disks/list", params={"skipsmart": False}, timeout=30
+    )
 
 
 def test_minimal_entry_gets_defaults():
@@ -186,3 +190,32 @@ def test_unreadable_entries_are_left_out_and_logged_once(
     assert len(caplog.records) == 2
     assert "not an object" in caplog.records[0].getMessage()
     assert "Failed to parse disk" in caplog.records[1].getMessage()
+
+
+@pytest.mark.asyncio
+async def test_skipsmart(
+    caplog: pytest.LogCaptureFixture, mock_node_disks_skipsmart: list[dict]
+):
+    """Without SMART, the type is still known, health and wearout aren't.
+
+    The answer is PVE 9's for `skipsmart=1`: every disk says UNKNOWN and
+    `N/A`, the hard disk too, so nothing tells the disks apart but `type`.
+    """
+    client = _client(mock_node_disks_skipsmart)
+
+    with caplog.at_level(logging.WARNING):
+        result = await NodeEndpoint(client, "pvex").disks(skipsmart=True)
+
+    client.request.assert_called_once_with(
+        "GET", "nodes/pvex/disks/list", params={"skipsmart": True}, timeout=None
+    )
+    assert not caplog.records
+    assert [(disk.devpath, disk.type) for disk in result.disks] == [
+        ("/dev/nvme0n1", DiskType.NVME),
+        ("/dev/sda", DiskType.SSD),
+        ("/dev/sdb", DiskType.HDD),
+        ("/dev/sdc", DiskType.SSD),
+    ]
+    assert all(disk.healthy is None for disk in result.disks)
+    assert all(disk.wearout is None for disk in result.disks)
+    assert [disk.rpm for disk in result.disks] == [0, 0, 5400, 0]

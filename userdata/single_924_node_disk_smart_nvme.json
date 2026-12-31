@@ -1,0 +1,8 @@
+{
+  "data": {
+    "wearout": 95,
+    "type": "text",
+    "text": "\nSMART/Health Information (NVMe Log 0x02, NSID 0xffffffff)\nCritical Warning:                   0x00\nTemperature:                        35 Celsius\nAvailable Spare:                    100%\nAvailable Spare Threshold:          10%\nPercentage Used:                    5%\nData Units Read:                    113,600,798 [58.1 TB]\nData Units Written:                 183,254,752 [93.8 TB]\nHost Read Commands:                 2,821,797,764\nHost Write Commands:                4,343,253,281\nController Busy Time:               4,056\nPower Cycles:                       32\nPower On Hours:                     5,807\nUnsafe Shutdowns:                   19\nMedia and Data Integrity Errors:    0\nError Information Log Entries:      0\nWarning  Comp. Temperature Time:    0\nCritical Comp. Temperature Time:    0\nTemperature Sensor 1:               35 Celsius\nTemperature Sensor 2:               31 Celsius\n\n",
+    "health": "PASSED"
+  }
+}

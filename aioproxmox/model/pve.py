@@ -577,6 +577,13 @@ _DISK_HEALTHY = frozenset({"PASSED", "OK"})
 _DISK_HEALTH_UNREAD = frozenset({"UNKNOWN", "SMART Disabled"})
 
 
+def _disk_healthy(health: str | None) -> bool | None:
+    """Read SMART's verdict: True passed, False failed, None for no verdict."""
+    if health is None or health in _DISK_HEALTH_UNREAD:
+        return None
+    return health in _DISK_HEALTHY
+
+
 def _disk_text(value: Any) -> str | None:
     """Read a text field, trimmed; None when it is empty or not text."""
     if isinstance(value, str) and (text := value.strip()):
@@ -635,9 +642,7 @@ class NodeDisk:
         True for PASSED or OK, False for any other verdict, and None when
         there is none (UNKNOWN, `SMART Disabled` or no health at all).
         """
-        if self.health is None or self.health in _DISK_HEALTH_UNREAD:
-            return None
-        return self.health in _DISK_HEALTHY
+        return _disk_healthy(self.health)
 
     @classmethod
     def from_api(cls, raw: dict[str, Any]) -> Self:
@@ -688,6 +693,157 @@ class NodeDisks:
                 )
                 _LOGGER.debug("Unparsable disk entry", exc_info=True)
         return cls(disks=disks)
+
+
+class SmartFormat(StrEnum):
+    """How `disks/smart` hands over a disk's SMART data (`type`).
+
+    `ata` is smartctl's attribute table, read into `attributes`; `text` is
+    smartctl's own text for NVMe and SAS disks, kept as `text`. A value not
+    listed here falls back to `UNKNOWN` and is logged once.
+    """
+
+    ATA = "ata"
+    TEXT = "text"
+    UNKNOWN = "unknown"
+
+    @classmethod
+    def _missing_(cls, value: Any) -> SmartFormat:
+        _log_unknown("Unknown SMART data format encountered: %r", value)
+        return cls.UNKNOWN
+
+
+@dataclass(slots=True)
+class SmartAttribute:
+    """One row of an ATA disk's SMART attribute table, as smartctl prints it.
+
+    `normalized`, `worst` and `threshold` are the vendor's scale (usually
+    100 or 200 down to 1, lower is worse); `raw` is the vendor's own value
+    as text, which can carry more than a number (`40 (Min/Max 20/55)`).
+    """
+
+    id: int
+    # Such as Reallocated_Sector_Ct; Unknown_Attribute where smartctl has
+    # no name for the vendor's ID
+    name: str
+    # smartctl's brief flags, such as -O--CK
+    flags: str | None = None
+    normalized: int | None = None
+    worst: int | None = None
+    # Proxmox sends 0 where smartctl prints ---
+    threshold: int | None = None
+    # - when the attribute never failed, FAILING_NOW or In_the_past otherwise
+    fail: str | None = None
+    raw: str | None = None
+
+    @classmethod
+    def from_api(cls, raw: dict[str, Any]) -> Self:
+        """Read one row; the ID comes space-padded, as smartctl prints it."""
+        name = _disk_text(raw.get("name"))
+        if name is None:
+            raise ValueError("SMART attribute without a name")
+        return cls(
+            id=int(str(raw.get("id")).strip()),
+            name=name,
+            flags=_disk_text(raw.get("flags")),
+            normalized=_disk_number(raw.get("normalized", raw.get("value"))),
+            worst=_disk_number(raw.get("worst")),
+            threshold=_disk_number(raw.get("threshold")),
+            fail=_disk_text(raw.get("fail")),
+            raw=_disk_text(raw.get("raw")),
+        )
+
+
+# The attributes Proxmox reads an SSD's wearout from in `disks/list`, in
+# its order: the first that matches wins, and its normalized value is the
+# wearout (pve-storage `Diskmanage.pm`, `get_wear_leveling_info`)
+_WEAROUT_ATTRIBUTES = (
+    "Media_Wearout_Indicator",
+    "SSD_Life_Left",
+    "Wear_Leveling_Count",
+    "Perc_Write/Erase_Ct_BC",
+    "Perc_Rated_Life_Remain",
+    "Remaining_Lifetime_Perc",
+    "Percent_Lifetime_Remain",
+    "Lifetime_Left",
+    "PCT_Life_Remaining",
+    "Lifetime_Remaining",
+    "Percent_Life_Remaining",
+    "Percent_Lifetime_Used",
+    "Perc_Rated_Life_Used",
+)
+
+
+def _attribute_wearout(attributes: list[SmartAttribute]) -> int | None:
+    """Return the wearout Proxmox reads from an ATA SSD's attributes."""
+    for register in _WEAROUT_ATTRIBUTES:
+        # Proxmox matches the name anywhere, not only as a whole, takes the
+        # first attribute that matches, and moves on to the next name when
+        # that one has no value
+        match = next((a for a in attributes if register in a.name), None)
+        if match is not None and match.normalized is not None:
+            return match.normalized
+    return None
+
+
+@dataclass(slots=True)
+class NodeDiskSmart:
+    """`nodes/{node}/disks/smart`: the SMART data of one disk.
+
+    `health` and `healthy` mean what they do for `NodeDisk`. Proxmox sends
+    UNKNOWN when smartctl fails, rather than an error.
+    """
+
+    # The disk asked for, such as /dev/sda
+    devpath: str
+    health: str | None = None
+    # None for a health-only read, or when smartctl printed no data section
+    type: SmartFormat | None = None
+    # The attribute table of an ATA disk; empty for NVMe and SAS
+    attributes: list[SmartAttribute] = field(default_factory=list)
+    # smartctl's text for an NVMe or SAS disk, as Proxmox sends it
+    text: str | None = None
+    # Percent of the rated life left, the number `disks/list` gives for an
+    # SSD or NVMe disk: for NVMe and SAS `100 - Percentage Used` as Proxmox
+    # sends it, for ATA read from the attributes as Proxmox does. None when
+    # there is none, and for a health-only read. Proxmox's list gives none
+    # for a hard disk; this may still find one there, if the vendor names
+    # an attribute that way
+    wearout: float | None = None
+
+    @property
+    def healthy(self) -> bool | None:
+        """Whether the disk passed its SMART check, as `NodeDisk.healthy`."""
+        return _disk_healthy(self.health)
+
+    @classmethod
+    def from_api(cls, raw: dict[str, Any], devpath: str) -> Self:
+        """Read the answer, leaving out (and logging once) rows it can't read."""
+        attributes: list[SmartAttribute] = []
+        rows = raw.get("attributes")
+        for row in rows if isinstance(rows, list) else []:
+            try:
+                attributes.append(SmartAttribute.from_api(row))
+            except Exception:
+                # Once per disk and attribute, not on every poll
+                _log_unknown(
+                    "Failed to parse SMART attribute %r",
+                    f"{devpath} {row.get('id') if isinstance(row, dict) else row}",
+                )
+                _LOGGER.debug("Unparsable SMART attribute", exc_info=True)
+        smart_type = SmartFormat(raw["type"]) if raw.get("type") else None
+        wearout = _disk_wearout(raw.get("wearout"))
+        if wearout is None and smart_type is SmartFormat.ATA:
+            wearout = _attribute_wearout(attributes)
+        text = raw.get("text")
+        return cls(
+            devpath=devpath,
+            health=_disk_text(raw.get("health")),
+            type=smart_type,
+            attributes=attributes,
+            text=text if isinstance(text, str) and text.strip() else None,
+            wearout=wearout,
+        )
 
 
 class RRDTimeframe(StrEnum):
