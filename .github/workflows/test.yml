@@ -14,6 +14,9 @@ on:
   # Needed for PRs from forks; same-repo branches are already covered by push
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   # Check shellscripts
   shellcheck:
