@@ -165,6 +165,12 @@ def mock_node_disks() -> list[dict]:
 
 
 @pytest.fixture
+def mock_node_disks_skipsmart() -> list[dict]:
+    """Return the same disks as `disks/list?skipsmart=1` sends them: no SMART."""
+    return mock_pve_fixture("single_924_node_disks_skipsmart.json")
+
+
+@pytest.fixture
 def mock_node_rrddata_hour() -> list[dict]:
     """Return fixture rrddata of a node over an hour, the node started mid-way."""
     return mock_pve_fixture("single_924_node_rrddata_hour.json")

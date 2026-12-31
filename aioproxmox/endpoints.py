@@ -521,7 +521,9 @@ class NodeEndpoint:
         raw = await self.client.request("GET", f"nodes/{self.node}/storage")
         return NodeStorageResources(storages=NodeStorageResource.list_from_api(raw))
 
-    async def disks(self, timeout: float | None = None) -> NodeDisks:
+    async def disks(
+        self, timeout: float | None = None, *, skipsmart: bool = False
+    ) -> NodeDisks:
         """Fetch the node's disks with their SMART health and wearout.
 
         Partitions are left out. Needs `Sys.Audit` on the node.
@@ -532,9 +534,19 @@ class NodeEndpoint:
         for four healthy disks on a test node). Proxmox gives each disk up to
         10 seconds, so a disk that is failing can take longer than the
         client's timeout; `timeout` overrides it for this call only.
+
+        `skipsmart` lists the disks without running smartctl, so SMART
+        wakes no disk and there is no smartctl time per disk. Proxmox still
+        runs `pvs`, `lvs` and `zpool list` to fill in `used`, which can read
+        a disk that LVM or ZFS scans. `type` still comes from the kernel,
+        but there is no SMART verdict or wearout: `healthy` and `wearout`
+        are None.
         """
         raw = await self.client.request(
-            "GET", f"nodes/{self.node}/disks/list", timeout=timeout
+            "GET",
+            f"nodes/{self.node}/disks/list",
+            params={"skipsmart": skipsmart},
+            timeout=timeout,
         )
         if not isinstance(raw, list):
             raise ProxmoxError(f"Expected list response from disks, got {type(raw)}")

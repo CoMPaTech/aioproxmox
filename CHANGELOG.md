@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `nodes(node).disks(skipsmart=True)` lists the disks without running smartctl, so SMART wakes no hard disk that has spun down and there is no smartctl time per disk. Proxmox still runs `pvs`, `lvs` and `zpool list` to fill in `used`, which can read a disk that LVM or ZFS scans. `type` is still known; `health` is `UNKNOWN` and `wearout` `N/A` for every disk, so `healthy` and `wearout` are `None` (#PR)
+
 ## [0.3.1] - 2026-12-28
 
 ### Added
