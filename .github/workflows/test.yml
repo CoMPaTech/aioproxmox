@@ -50,22 +50,23 @@ jobs:
           uv venv --seed venv
           . venv/bin/activate
           uv pip install ruff -r requirements.txt -r requirements-test.txt
-      - name: Ruff (with fix)
+      - name: Ruff check
         run: |
           . venv/bin/activate
           ruff check aioproxmox/ tests/
-      - name: If needed, commit ruff changes to the pull request
+      - name: If needed, commit ruff changes to the branch
         # Forks get no secrets, so we cannot push fixes back to them
-        if: failure() && github.event_name == 'push'
+        if: failure() && github.event_name == 'push' && github.ref != 'refs/heads/main'
         run: |
           . venv/bin/activate
+          ruff check --fix --exit-zero aioproxmox/ tests/
           ruff format aioproxmox/ tests/
           git config --global user.name 'autoruff'
           git config --global user.email 'aioproxmox@users.noreply.github.com'
           git remote set-url origin https://x-access-token:${{ secrets.PAT_CT }}@github.com/$GITHUB_REPOSITORY
-          git checkout $GITHUB_HEAD_REF
-          git commit -am "fixup: ${GITHUB_REF##*/} Python code fixed using ruff"
-          git push origin ${GITHUB_REF##*/}
+          git checkout "$GITHUB_REF_NAME"
+          git commit -am "fixup: $GITHUB_REF_NAME Python code fixed using ruff"
+          git push origin "$GITHUB_REF_NAME"
 
   commitcheck:
     runs-on: ubuntu-latest
@@ -188,7 +189,6 @@ jobs:
         uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-          slug: CoMPaTech/aioproxmox
 
   test-publishing:
     name: Build and publish Python 🐍 distributions 📦 to TestPyPI
