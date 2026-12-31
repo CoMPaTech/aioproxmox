@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `required_privileges()` and `privileges_for()` take the request's parameters as `params`, and answer for the checks Proxmox describes only in text: `startall` and `stopall` need `VM.PowerMgmt` on `/`, `suspendall` needs `VM.PowerMgmt` and `VM.Config.Disk` on `/`, and with `vms` the same privileges on each guest named will do instead (for `suspendall`, `VM.PowerMgmt` alone; Proxmox then skips a guest without `VM.Config.Disk` on it). A VM's `status/suspend` with `todisk` also needs `VM.Config.Disk` on the VM. Before, the `...all` routes answered `None` and suspend answered without `VM.Config.Disk`. `Datastore.AllocateSpace` on the storage the state is written to isn't listed, since a check can't hold a second path on top of the guest's (#110)
+
 ## [0.3.1] - 2026-12-28
 
 ### Added

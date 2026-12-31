@@ -24,7 +24,7 @@ aioproxmox is deliberately not a thin path-to-JSON wrapper like proxmoxer. It mo
 - `aioproxmox/endpoints.py`: the chainable paths (`pve.nodes("pvex").qemu(102).status.current()`), see Design for what they return.
 - `aioproxmox/model/pve.py`: mashumaro dataclasses on `ProxmoxVEDataClass`. An enum parsed from Proxmox's answers falls back to `UNKNOWN` through `_missing_` and logs the value once (`_log_unknown`), rather than raising; a new one does the same.
 - `aioproxmox/exceptions.py`: everything derives from `ProxmoxError`. HA maps `ProxmoxAuthError`, `ProxmoxConnectionError` (with `ProxmoxSSLError`, `ProxmoxTimeoutError`) and `ProxmoxAPIError` to setup, auth and not-ready states.
-- `aioproxmox/privileges.py` with `_privilege_data.py`: which privilege a route checks. The data file is generated; never edit it by hand.
+- `aioproxmox/privileges.py` with `_privilege_data.py`: which privilege a route checks. The data file is generated; never edit it by hand. `_privilege_text.py` is the hand-written part, for checks Proxmox only describes in text: write each one from the Proxmox source, not from the API viewer's description alone.
 - `schema/pve_api.json`: trimmed extract of Proxmox's `apidoc.js` (paths, methods, parameter names, enum values, permission checks). See `docs/schema.md`.
 - `script/`: `live_test.py` (read-only run against a real cluster), `refresh_pve_api.py`, `generate_privileges.py`, `routes.py` (reads routes out of `endpoints.py` with `ast`).
 - `docs/`: `certificates.md`, `failover.md`, `schema.md`. Update these when the behaviour they describe changes. `review.md` is the review checklist.

@@ -13,15 +13,20 @@ the privilege Proxmox actually wants instead of one read off the
 documentation - or worse, parsed out of the error text afterwards.
 
 The data comes from `schema/pve_api.json` and is generated into
-`_privilege_data.py`; the shapes are described there.
+`_privilege_data.py`; the shapes are described there. A few routes check
+more than the schema states, or something that depends on a parameter,
+and say so only in their description: those are written down by hand in
+`_privilege_text.py`, and take the request's parameters through `params`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from ._privilege_data import CHECKS
+from ._privilege_text import TEXT_CHECKS
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,8 +89,31 @@ def _check(entry: tuple[tuple[str, tuple[str, ...], bool], ...]) -> Check:
     )
 
 
-def required_privileges(method: str, path: str) -> Check | None:
+def _entry(
+    route: tuple[str, str], params: Mapping[str, Any] | None
+) -> tuple[tuple[str, tuple[str, ...], bool], ...] | None:
+    """Return the entry for a route, the hand-written one where there is one."""
+    if (text := TEXT_CHECKS.get(route)) is not None:
+        return text(params or {})
+    return CHECKS.get(route)
+
+
+# Every route either map knows, generated ones first.
+_ROUTES = (*CHECKS, *(route for route in TEXT_CHECKS if route not in CHECKS))
+
+
+def required_privileges(
+    method: str, path: str, *, params: Mapping[str, Any] | None = None
+) -> Check | None:
     """Return what a route requires, by its template: `nodes/{node}/apt/update`.
+
+    `params` are the parameters the request is sent with, for the routes
+    whose check depends on them: `todisk` on a VM's `status/suspend` also
+    needs `VM.Config.Disk`, and `vms` on `startall`, `stopall` and
+    `suspendall` lets privileges on each guest named do instead of `/`.
+    Without them, the answer is for the request sent without them. A
+    `/vms/{vmid}` alternative of the `...all` routes applies to every
+    guest in `vms`, each filled in on its own.
 
     The map holds the routes this library calls, so None means one of two
     things: the route states no check, or it is not one this library
@@ -96,11 +124,17 @@ def required_privileges(method: str, path: str) -> Check | None:
     `Datastore.AllocateSpace` on the storage); for a route outside the map,
     the schema in `schema/pve_api.json` is the place to ask.
     """
-    entry = CHECKS.get((method.upper(), path.strip("/")))
+    entry = _entry((method.upper(), path.strip("/")), params)
     return _check(entry) if entry else None
 
 
-def privileges_for(method: str, path: str, **values: str | int) -> Check | None:
+def privileges_for(
+    method: str,
+    path: str,
+    *,
+    params: Mapping[str, Any] | None = None,
+    **values: str | int,
+) -> Check | None:
     """Return what a route requires, by the path as it is actually called.
 
     `privileges_for("GET", "nodes/pve/apt/update")` finds the template
@@ -113,12 +147,12 @@ def privileges_for(method: str, path: str, **values: str | int) -> Check | None:
     carry has to agree with it: `vmid=999` on `.../qemu/101/...` raises
     `ValueError` rather than quietly answering for one of the two - once
     the path is a route's at all; a path that matches nothing is None
-    whatever is passed along. A value for a placeholder the route does not
-    have is left unused.
+    whatever is passed along. A value for a placeholder the check does not
+    have is left unused. `params` works as for `required_privileges()`.
     """
     method = method.upper()
     parts = path.strip("/").split("/")
-    for (known_method, template), entry in CHECKS.items():
+    for known_method, template in _ROUTES:
         if known_method != method:
             continue
         segments = template.split("/")
@@ -138,5 +172,8 @@ def privileges_for(method: str, path: str, **values: str | int) -> Check | None:
                 if name in values and str(values[name]) != part:
                     msg = f"{name}={values[name]!r} contradicts the path {path!r}"
                     raise ValueError(msg)
+            entry = _entry((known_method, template), params)
+            if not entry:
+                return None
             return _check(entry).substitute(**{**values, **carried})
     return None

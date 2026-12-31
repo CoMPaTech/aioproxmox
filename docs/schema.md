@@ -97,8 +97,7 @@ check.render()
 `required_privileges(method, template)` answers the same by route
 template; both hand back the alternatives that satisfy a route, since a
 check can offer a choice. Proxmox's disk list, for one, takes `Sys.Audit`
-on `/` *or* on `/nodes/{node}` — no route this library calls has that form
-yet, but the map carries it for whichever one does.
+on `/` *or* on `/nodes/{node}`.
 
 `None` means the schema states no check. That is not "anyone may call
 it": several routes filter what they return by what the credentials can
@@ -106,6 +105,48 @@ see (`cluster/resources`, `nodes/{node}/qemu`), and a few describe the
 requirement in prose instead — `vzdump` wants `VM.Backup` on the guests
 and `Datastore.AllocateSpace` on the storage, which the schema does not
 express.
+
+### Checks Proxmox describes only in text
+
+A few routes this library calls check more than the schema states, or
+something that depends on a parameter. The handler does the check in code
+and the description says so in words, so there is nothing to generate.
+Those are written down by hand from the Proxmox source in
+`aioproxmox/_privilege_text.py`, and both functions take the request's
+parameters as `params`:
+
+| Route | Without the parameter | With it |
+| --- | --- | --- |
+| `nodes/{node}/startall`, `stopall` | `VM.PowerMgmt` on `/` | `vms`: on `/` or on each guest named |
+| `nodes/{node}/suspendall` | `VM.PowerMgmt` and `VM.Config.Disk` on `/` | `vms`: those on `/`, or `VM.PowerMgmt` on each guest named (see below) |
+| `nodes/{node}/qemu/{vmid}/status/suspend` | `VM.PowerMgmt` on the VM | `todisk`: `VM.Config.Disk` on the VM too |
+
+```python
+check = privileges_for(
+    "POST", "nodes/pve/qemu/101/status/suspend", params={"todisk": 1}
+)
+check.render()
+# ['perm','/vms/101',['VM.PowerMgmt','VM.Config.Disk']]
+```
+
+A role on `/vms` doesn't satisfy a check on `/`: privileges propagate down
+the tree, not up. Each entry is what Proxmox checks before it accepts
+the request, which is also what its web interface goes by. With `vms`,
+`suspendall` is accepted with `VM.PowerMgmt` on each guest. With or without
+`vms`, `VM.Config.Disk` is then checked per guest when the task runs, and a
+guest without it is skipped rather than suspended.
+
+Suspending to disk also needs `Datastore.AllocateSpace` on the storage the
+state is written to, which isn't listed: a check's alternatives each name
+one path, and this is a second one needed on top. For one VM, Proxmox
+refuses the request without it on `/storage/{statestorage}`, the storage
+from the parameter or else from the VM's config. For `suspendall`, it
+checks it per guest when the task runs.
+
+A test holds each hand-written entry against the schema, so a schema that
+starts stating a check of its own for one of these routes fails the test.
+
+### Generated data
 
 The data is generated into `aioproxmox/_privilege_data.py` — one entry
 per route this library calls that states a check, so no schema file has to
