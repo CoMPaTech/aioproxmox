@@ -9,11 +9,13 @@ import sys
 import pytest
 
 from aioproxmox._privilege_data import CHECKS
-from aioproxmox.privileges import privileges_for, required_privileges
+from aioproxmox._privilege_text import TEXT_CHECKS
+from aioproxmox.privileges import Check, privileges_for, required_privileges
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "script"))
 
 from generate_privileges import UnsupportedCheck, alternatives, entries
+from routes import collect
 
 
 def test_a_single_privilege_on_a_node() -> None:
@@ -175,3 +177,144 @@ def test_a_check_shape_that_is_not_described_raises() -> None:
     # would read as less than Proxmox asks for.
     with pytest.raises(UnsupportedCheck):
         alternatives(["perm", "/vms/{vmid}", ["VM.Clone"], "require_param", "pool"])
+
+
+def _routes(check: Check | None) -> list[tuple[str, tuple[str, ...], bool]]:
+    """Return a check's alternatives as plain tuples, for comparing."""
+    assert check is not None
+    return [(p.path, p.privileges, p.any_of) for p in check]
+
+
+@pytest.mark.parametrize("action", ["startall", "stopall"])
+def test_starting_or_stopping_all_guests_needs_the_root(action: str) -> None:
+    """Test the check startall and stopall only describe in text.
+
+    Without `vms`, Proxmox checks `VM.PowerMgmt` on `/` in the handler. A
+    role on `/vms` doesn't do, which is what a caller reading the schema
+    (no check) would guess wrong.
+    """
+    route = f"nodes/{{node}}/{action}"
+
+    assert _routes(required_privileges("POST", route)) == [
+        ("/", ("VM.PowerMgmt",), False)
+    ]
+    # An empty or blank list names no guest, so it counts as not passed.
+    none: tuple[object, ...] = (
+        "",
+        " , ",
+        "\x00",
+        "\x00\x00",
+        [],
+        None,
+        [None],
+        True,
+        1.5,
+    )
+    for vms in none:
+        assert _routes(required_privileges("POST", route, params={"vms": vms})) == [
+            ("/", ("VM.PowerMgmt",), False)
+        ]
+    some: tuple[str | int | list[int], ...] = (
+        "101,102",
+        "101 102",
+        "101\x00102",
+        "\x00101",
+        101,
+        [101, 102],
+    )
+    for listed in some:
+        assert _routes(required_privileges("POST", route, params={"vms": listed})) == [
+            ("/", ("VM.PowerMgmt",), False),
+            ("/vms/{vmid}", ("VM.PowerMgmt",), False),
+        ]
+
+
+def test_suspending_all_guests_also_needs_disk_config() -> None:
+    """Test suspendall, which suspends to disk and so needs VM.Config.Disk."""
+    route = "nodes/{node}/suspendall"
+
+    assert _routes(required_privileges("POST", route)) == [
+        ("/", ("VM.PowerMgmt", "VM.Config.Disk"), False)
+    ]
+    assert _routes(required_privileges("POST", route, params={"vms": "101"})) == [
+        ("/", ("VM.PowerMgmt", "VM.Config.Disk"), False),
+        ("/vms/{vmid}", ("VM.PowerMgmt",), False),
+    ]
+    check = required_privileges("POST", route)
+    assert check is not None
+    assert check.render() == "['perm','/',['VM.PowerMgmt','VM.Config.Disk']]"
+
+
+@pytest.mark.parametrize(
+    ("todisk", "disk"),
+    [
+        (None, False),
+        (0, False),
+        (False, False),
+        ("0", False),
+        (1, True),
+        (True, True),
+        ("1", True),
+        # Proxmox refuses these, so they don't count as set.
+        ("yes", False),
+        ("true", False),
+        (2, False),
+    ],
+)
+def test_suspending_a_vm_to_disk(todisk: object, disk: bool) -> None:
+    """Test `todisk` on a VM's suspend, which Proxmox checks in the handler."""
+    privileges = ("VM.PowerMgmt", "VM.Config.Disk") if disk else ("VM.PowerMgmt",)
+
+    check = privileges_for(
+        "POST", "nodes/pve/qemu/101/status/suspend", params={"todisk": todisk}
+    )
+
+    assert _routes(check) == [("/vms/101", privileges, False)]
+
+
+def test_a_route_written_by_hand_found_by_its_path() -> None:
+    """Test a route the schema has no check for is found by its real path."""
+    check = privileges_for("POST", "nodes/pve/startall", params={"vms": "101"})
+
+    assert check is not None
+    assert check.render() == (
+        "['perm','/',['VM.PowerMgmt']] or ['perm','/vms/{vmid}',['VM.PowerMgmt']]"
+    )
+    # Filled in for one guest of the list at a time.
+    filled = "['perm','/',['VM.PowerMgmt']] or ['perm','/vms/101',['VM.PowerMgmt']]"
+    assert check.substitute(vmid=101).render() == filled
+    check = privileges_for(
+        "POST", "nodes/pve/startall", params={"vms": "101"}, vmid=101
+    )
+    assert check is not None
+    assert check.render() == filled
+
+
+def test_params_leave_other_routes_alone() -> None:
+    """Test a parameter only matters to the routes written down by hand."""
+    assert required_privileges(
+        "POST", "nodes/{node}/status", params={"todisk": 1}
+    ) == required_privileges("POST", "nodes/{node}/status")
+
+
+def test_routes_written_by_hand_still_match_the_schema() -> None:
+    """Test every hand-written route against the library and the schema.
+
+    The route has to be one the library calls. Without parameters, an
+    entry has to keep whatever the schema states for the route, so a
+    refreshed schema that starts stating a check of its own fails here,
+    and the entry gets looked at again instead of going stale.
+    """
+    routes, _ = collect()
+    called = {(route.method, route.path) for route in routes}
+    stated = entries()
+
+    for route, text in TEXT_CHECKS.items():
+        assert route in called, f"{route} is not a route the library calls"
+        assert text({}) == stated.get(route, text({})), (
+            f"{route}: the schema states {stated[route]} now"
+        )
+    # The ...all routes state no check at all; suspend states VM.PowerMgmt.
+    assert {route for route in TEXT_CHECKS if route in stated} == {
+        ("POST", "nodes/{node}/qemu/{vmid}/status/suspend")
+    }
