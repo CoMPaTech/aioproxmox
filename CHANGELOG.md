@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `nodes(node).disks(skipsmart=True)` lists the disks without running smartctl, so SMART wakes no hard disk that has spun down and there is no smartctl time per disk. Proxmox still runs `pvs`, `lvs` and `zpool list` to fill in `used`, which can read a disk that LVM or ZFS scans. `type` is still known; `health` is `UNKNOWN` and `wearout` `N/A` for every disk, so `healthy` and `wearout` are `None` (#PR)
+- `nodes(node).disks(skipsmart=True)` lists the disks without running smartctl, so SMART wakes no hard disk that has spun down and there is no smartctl time per disk. Proxmox still runs `pvs`, `lvs` and `zpool list` to fill in `used`, which can read a disk that LVM or ZFS scans. `type` is still known; `health` is `UNKNOWN` and `wearout` `N/A` for every disk, so `healthy` and `wearout` are `None` (#111)
+- `nodes(node).disk_smart(disk)` reads one disk's SMART data (`disks/smart`) as `NodeDiskSmart`: `health` and `healthy` as for the disk list, `type` (`SmartFormat`: `ata` or `text`), the ATA attribute table as `SmartAttribute`s (`id`, `name`, `flags`, `normalized`, `worst`, `threshold`, `fail`, `raw`), smartctl's `text` for NVMe and SAS, and `wearout`: the number the disk list gives for an SSD or NVMe disk, worked out for ATA from the attributes the way Proxmox does. `healthonly=True` asks for the verdict alone. It still runs smartctl, so it wakes a hard disk too; with `disks(skipsmart=True)` and this for SSDs and NVMe disks only, SMART leaves the hard disks alone. A row that can't be read is left out and a format newer than the library becomes `UNKNOWN`, each logged once. Needs `Sys.Audit` on `/` (#111)
 
 ## [0.3.1] - 2026-12-28
 

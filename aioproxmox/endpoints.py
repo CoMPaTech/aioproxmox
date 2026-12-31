@@ -16,6 +16,7 @@ from .model.pve import (
     NodeAptUpdate,
     NodeAptUpdateProperty,
     NodeDisks,
+    NodeDiskSmart,
     NodeRRDData,
     NodeStatus,
     NodeStorageResource,
@@ -540,7 +541,8 @@ class NodeEndpoint:
         runs `pvs`, `lvs` and `zpool list` to fill in `used`, which can read
         a disk that LVM or ZFS scans. `type` still comes from the kernel,
         but there is no SMART verdict or wearout: `healthy` and `wearout`
-        are None.
+        are None. Read those per disk with `disk_smart()`, for
+        instance only for the SSDs and NVMe disks, which don't spin down.
         """
         raw = await self.client.request(
             "GET",
@@ -551,6 +553,42 @@ class NodeEndpoint:
         if not isinstance(raw, list):
             raise ProxmoxError(f"Expected list response from disks, got {type(raw)}")
         return NodeDisks.from_api(raw, self.node)
+
+    async def disk_smart(
+        self,
+        disk: str,
+        *,
+        healthonly: bool = False,
+        timeout: float | None = None,
+    ) -> NodeDiskSmart:
+        """Fetch the SMART data of one disk, `disk` as `devpath` gives it.
+
+        Needs `Sys.Audit` on `/`, where `disks()` makes do with the node.
+
+        Proxmox runs smartctl on the disk for each call, without leaving a
+        disk in standby alone, so this wakes a hard disk that has spun
+        down, as `disks()` does. An SSD or NVMe disk doesn't spin down, so
+        reading SMART for those with this, and the disk list with
+        `disks(skipsmart=True)`, leaves the hard disks out of SMART. That
+        list still runs `pvs`, `lvs` and `zpool list`, which can read a
+        disk LVM or ZFS scans. `healthonly` asks for the verdict alone. A
+        failing disk can take up to 10 seconds; `timeout` overrides the
+        client's for this call. Proxmox refuses a path that isn't a block
+        device on the node, and one that isn't `/dev/` followed by only
+        letters, digits and slashes (so not `by_id_link`); either is raised
+        as `ProxmoxAPIError`.
+        """
+        raw = await self.client.request(
+            "GET",
+            f"nodes/{self.node}/disks/smart",
+            params={"disk": disk, "healthonly": healthonly},
+            timeout=timeout,
+        )
+        if not isinstance(raw, dict):
+            raise ProxmoxError(
+                f"Expected object response from disks/smart, got {type(raw)}"
+            )
+        return NodeDiskSmart.from_api(raw, disk)
 
     async def rrddata(
         self,

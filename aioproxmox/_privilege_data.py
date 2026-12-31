@@ -18,6 +18,7 @@ CHECKS: dict[tuple[str, str], tuple[tuple[str, tuple[str, ...], bool], ...]] = {
         ("/", ("Sys.Audit",), False),
         ("/nodes/{node}", ("Sys.Audit",), False),
     ),
+    ("GET", "nodes/{node}/disks/smart"): (("/", ("Sys.Audit",), False),),
     ("GET", "nodes/{node}/lxc/{vmid}/config"): (("/vms/{vmid}", ("VM.Audit",), False),),
     ("GET", "nodes/{node}/lxc/{vmid}/status/current"): (
         ("/vms/{vmid}", ("VM.Audit",), False),

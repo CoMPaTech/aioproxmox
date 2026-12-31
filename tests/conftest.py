@@ -174,3 +174,21 @@ def mock_node_disks_skipsmart() -> list[dict]:
 def mock_node_rrddata_hour() -> list[dict]:
     """Return fixture rrddata of a node over an hour, the node started mid-way."""
     return mock_pve_fixture("single_924_node_rrddata_hour.json")
+
+
+@pytest.fixture
+def mock_disk_smart_ata() -> dict[str, Any]:
+    """Return PVE 9's SMART answer for a SATA SSD: the ATA attribute table."""
+    return mock_pve_fixture("single_924_node_disk_smart_ata.json")
+
+
+@pytest.fixture
+def mock_disk_smart_nvme() -> dict[str, Any]:
+    """Return PVE 9's SMART answer for an NVMe disk: smartctl's text."""
+    return mock_pve_fixture("single_924_node_disk_smart_nvme.json")
+
+
+@pytest.fixture
+def mock_disk_smart_healthonly() -> dict[str, Any]:
+    """Return PVE 9's SMART answer with `healthonly=1`: the verdict alone."""
+    return mock_pve_fixture("single_924_node_disk_smart_healthonly.json")

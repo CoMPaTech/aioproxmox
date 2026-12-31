@@ -13,6 +13,7 @@ import aiohttp
 
 import aioproxmox
 from aioproxmox.exceptions import ProxmoxError
+from aioproxmox.model.pve import DiskType
 from aioproxmox.privileges import privileges_for
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,6 +39,20 @@ async def read_configs(
 async def _latest_rrd(node: Any) -> Any:
     """Read the hour of rrddata and keep only its newest row for the log."""
     return (await node.rrddata()).latest
+
+
+async def _ssd_and_nvme_smart(node: Any) -> dict[str, Any]:
+    """List the disks without SMART, then read SMART for the SSD and NVMe ones.
+
+    SMART leaves the hard disks alone; the list itself still runs Proxmox's
+    `pvs`, `lvs` and `zpool list`.
+    """
+    listed = await node.disks(skipsmart=True)
+    return {
+        disk.devpath: await node.disk_smart(disk.devpath)
+        for disk in listed.disks
+        if disk.type in (DiskType.SSD, DiskType.NVME)
+    }
 
 
 async def learn_hosts(pve: aioproxmox.ProxmoxVE) -> None:
@@ -293,6 +308,9 @@ async def main() -> None:
         await step("Storage", node.storage())
         # Disks with SMART health and wearout (0.3.1).
         await step("Disks", node.disks())
+        # The disks without SMART, then SMART for the disks that don't spin
+        # down only (Unreleased).
+        await step("SMART of SSDs and NVMe disks", _ssd_and_nvme_smart(node))
         # The node's statistics over the last hour, a row a minute (0.3.1).
         await step("Statistics, latest of the hour", _latest_rrd(node))
         await step(
