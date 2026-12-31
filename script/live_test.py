@@ -41,17 +41,22 @@ async def _latest_rrd(node: Any) -> Any:
     return (await node.rrddata()).latest
 
 
+_FABRIC_TRANSPORTS = {"nvme-fc", "nvme-tcp", "nvme-rdma"}
+
+
 async def _ssd_and_nvme_smart(node: Any) -> dict[str, Any]:
     """List the disks without SMART, then read SMART for the SSD and NVMe ones.
 
     SMART leaves the hard disks alone; the list itself still runs Proxmox's
-    `pvs`, `lvs` and `zpool list`.
+    `pvs`, `lvs` and `zpool list`. NVMe disks over a fabric are left out, as
+    Proxmox's own list does, since smartctl can stall there.
     """
     listed = await node.disks(skipsmart=True)
     return {
         disk.devpath: await node.disk_smart(disk.devpath)
         for disk in listed.disks
         if disk.type in (DiskType.SSD, DiskType.NVME)
+        and disk.transport not in _FABRIC_TRANSPORTS
     }
 
 

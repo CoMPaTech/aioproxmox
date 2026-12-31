@@ -577,6 +577,11 @@ class NodeEndpoint:
         device on the node, and one that isn't `/dev/` followed by only
         letters, digits and slashes (so not `by_id_link`); either is raised
         as `ProxmoxAPIError`.
+
+        Proxmox's own disk list leaves SMART out for an NVMe disk over a
+        fabric (`transport` `nvme-fc`, `nvme-tcp` or `nvme-rdma`), since
+        smartctl can stall there while a path recovers. This call doesn't
+        skip them, so leave those disks out as well.
         """
         raw = await self.client.request(
             "GET",
